@@ -140,26 +140,26 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
+	env.ambient_light_energy = 1.05
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.7, 0.8, 0.9)
-	env.fog_density = 0.0012
+	env.fog_density = 0.0008
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50, -35, 0)
-	sun.light_size = 2.0
+	sun.light_size = 1.5
 	sun.light_energy = 1.2
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 48.0
+	sun.directional_shadow_max_distance = 64.0
 	sun.shadow_bias = 0.035
 	sun.shadow_normal_bias = 1.0
-	sun.shadow_blur = 2.0
-	sun.shadow_opacity = 0.72
+	sun.shadow_blur = 1.4
+	sun.shadow_opacity = 0.82
 	add_child(sun)
 
 
