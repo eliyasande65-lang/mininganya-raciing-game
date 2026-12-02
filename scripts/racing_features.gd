@@ -177,7 +177,7 @@ func _tint_model_paint(node: Node, color: Color) -> void:
 			var source: Material = mesh_instance.get_surface_override_material(surface)
 			if source == null:
 				source = mesh_instance.mesh.surface_get_material(surface)
-			var surface_name := mesh_instance.mesh.get_surface_name(surface).to_lower()
+			var surface_name: String = mesh_instance.mesh.get_surface_name(surface).to_lower()
 			if source != null:
 				surface_name += " " + source.resource_name.to_lower()
 			if not surface_name.contains("paint"):
@@ -243,7 +243,7 @@ func _update_ai(delta: float) -> void:
 		var t: float = float(racer["t"])
 		var speed: float = float(racer["speed"])
 		var lane: float = float(racer["lane"])
-		var arc_rate := (main.track_pos(t + 0.001) - main.track_pos(t - 0.001)).length() / 0.002
+		var arc_rate: float = (main.track_pos(t + 0.001) - main.track_pos(t - 0.001)).length() / 0.002
 		t = fposmod(t + speed * delta / maxf(arc_rate, 1.0), TAU)
 		racer["t"] = t
 		var node: Node3D = racer["node"]
