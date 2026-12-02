@@ -3,7 +3,7 @@ name: Build MINI NGANYA APK
 # Runs on every push, or press "Run workflow" in the Actions tab.
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, rollback/stable-fake-models-run39]
   pull_request:
     branches: [main, master]
   workflow_dispatch:
