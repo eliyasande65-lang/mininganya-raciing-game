@@ -19,8 +19,9 @@ var _engine_player: AudioStreamPlayer3D
 var _engine_playback: AudioStreamGeneratorPlayback
 var _phase := 0.0
 var _engine_level := 0.0
-var _volume := 0.85
-var _camera_distance := 10.0
+var _engine_frequency := 55.0
+var _volume := 0.72
+var _camera_distance := 7.5
 var _settings_panel: PanelContainer
 var _volume_slider: HSlider
 var _distance_slider: HSlider
@@ -61,8 +62,8 @@ func _initialize_features() -> void:
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://race_settings.cfg") == OK:
-		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.85)), 0.0, 1.0)
-		_camera_distance = clampf(float(cfg.get_value("camera", "follow_distance", 10.0)), 5.0, 18.0)
+		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.72)), 0.0, 1.0)
+		_camera_distance = clampf(float(cfg.get_value("camera", "follow_distance", 7.5)), 4.5, 15.0)
 
 
 func _save_settings() -> void:
@@ -99,22 +100,30 @@ func _process(delta: float) -> void:
 func _update_engine_audio(delta: float) -> void:
 	var throttle: float = clampf(main.car.throttle_input, 0.0, 1.0)
 	var speed_ratio: float = clampf(main.car.speed_kmh() / 180.0, 0.0, 1.0)
-	var target_level := 0.14 + throttle * 0.72 + speed_ratio * 0.18
-	_engine_level = lerpf(_engine_level, target_level, clampf(delta * (5.0 if throttle > 0.05 else 2.2), 0.0, 1.0))
-	var frequency := 48.0 + speed_ratio * 115.0 + throttle * 72.0
-	_engine_player.pitch_scale = clampf(0.78 + speed_ratio * 0.42 + throttle * 0.16, 0.7, 1.45)
+	var target_level := 0.12 + throttle * 0.58 + speed_ratio * 0.20
+	_engine_level = lerpf(_engine_level, target_level, clampf(delta * (3.8 if throttle > 0.05 else 1.8), 0.0, 1.0))
+	var target_frequency := 52.0 + speed_ratio * 92.0 + throttle * 42.0
+	_engine_frequency = lerpf(_engine_frequency, target_frequency, clampf(delta * 4.5, 0.0, 1.0))
+	# Frequency is generated sample-by-sample below. Keep player pitch fixed
+	# to avoid double pitch modulation and the buzzy/rattling artefact.
+	_engine_player.pitch_scale = 1.0
 	_engine_player.volume_db = linear_to_db(maxf(_volume, 0.001))
 	if _engine_playback == null:
 		return
-	var frames := mini(_engine_playback.get_frames_available(), 1024)
+	var frames := mini(_engine_playback.get_frames_available(), 768)
 	if frames <= 0:
 		return
 	var samples := PackedVector2Array()
 	samples.resize(frames)
-	var gain := minf(0.72, _engine_level * 0.42)
+	var gain := minf(0.36, _engine_level * 0.28)
 	for i in frames:
-		_phase = fmod(_phase + TAU * frequency / float(ENGINE_RATE), TAU)
-		var tone := sin(_phase) + 0.32 * sin(_phase * 2.0) + 0.12 * sin(_phase * 3.0)
+		_phase = fposmod(_phase + TAU * _engine_frequency / float(ENGINE_RATE), TAU)
+		# Soft, even harmonic stack with a quiet low-frequency engine bed.
+		var fundamental := sin(_phase)
+		var second := sin(_phase * 2.0 + 0.08)
+		var third := sin(_phase * 3.0 + 0.16)
+		var bass := sin(_phase * 0.5)
+		var tone := fundamental * 0.72 + second * 0.18 + third * 0.06 + bass * 0.10
 		var sample := tone * gain
 		samples[i] = Vector2(sample, sample)
 	_engine_playback.push_buffer(samples)
@@ -164,10 +173,11 @@ func _make_ai_car(root: Node3D, color: Color) -> void:
 		model.scale = Vector3.ONE * 0.5
 		model.position.y = 0.1
 		return
-	var fit := minf(4.2 / maxf(bounds.size.z, 0.01), 1.8 / maxf(bounds.size.x, 0.01))
-	fit = minf(fit, 1.55 / maxf(bounds.size.y, 0.01))
+	var fit := minf(5.2 / maxf(bounds.size.z, 0.01), 2.3 / maxf(bounds.size.x, 0.01))
+	fit = minf(fit, 2.05 / maxf(bounds.size.y, 0.01))
 	model.scale = Vector3.ONE * fit
-	model.position.y = -bounds.position.y * fit + 0.08
+	# AI cars sit at route height zero; align their lowest tyre to the road.
+	model.position.y = -bounds.position.y * fit
 
 
 func _tint_model_paint(node: Node, color: Color) -> void:
@@ -527,7 +537,7 @@ func _on_volume_changed(value: float) -> void:
 
 
 func _on_distance_changed(value: float) -> void:
-	_camera_distance = clampf(value, 5.0, 18.0)
+	_camera_distance = clampf(value, 4.5, 15.0)
 	_update_setting_labels()
 	_save_settings()
 
