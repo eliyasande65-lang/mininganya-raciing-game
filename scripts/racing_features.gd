@@ -28,6 +28,15 @@ var _race_message_time := 0.0
 
 func _ready() -> void:
 	main = get_parent()
+	# Child _ready runs before Main._ready in Godot; defer until the original
+	# world, player car and HUD have been constructed.
+	call_deferred("_initialize_features")
+
+
+func _initialize_features() -> void:
+	if not is_instance_valid(main) or not is_instance_valid(main.car) or not is_instance_valid(main.hud):
+		call_deferred("_initialize_features")
+		return
 	_load_settings()
 	_add_engine_audio()
 	_build_ai_grid()
