@@ -1,0 +1,11 @@
+9cad1ddce9e5a63143ba340c9520626b
+::res://::1796200140
+export_presets.cfg::TextFile::-1::1796199778::0::1::::<><><>0<>0<><>::
+icon.svg::CompressedTexture2D::7295468526205149298::1796199080::1796200142::1::::<><><>0<>0<>ac89eb263deebc567b41677b294c7927<>res://.godot/imported/icon.svg-218a8f2b3041327d8a5756f3a245f83b.ctex::
+main.tscn::PackedScene::-1::1796198668::0::1::::<><><>0<>0<><>::res://scripts/main.gd
+README.md::TextFile::-1::1796199778::0::1::::<><><>0<>0<><>::
+::res://scripts/::1796199080
+car.gd::GDScript::1601162154990580602::1796198968::0::1::::<>VehicleBody3D<><>0<>0<><>::
+game_data.gd::GDScript::9114149273821897254::1796198968::0::1::::<>Node<><>0<>0<><>::
+hud.gd::GDScript::1914127090528116324::1796199719::0::1::::<>CanvasLayer<><>0<>0<><>::
+main.gd::GDScript::7765845943635323909::1796199719::0::1::::<>Node3D<><>0<>0<><>::
