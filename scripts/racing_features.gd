@@ -6,6 +6,12 @@ const ENGINE_RATE := 22050
 const TRACK_A := 260.0
 const TRACK_B := 200.0
 const AI_COUNT := 4
+const OPPONENT_MODEL_PATHS := [
+	"res://assets/vehicles/opponentsrandomcars/suv-01.glb",
+	"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",
+	"res://assets/vehicles/opponentsrandomcars/box-truck-01.glb",
+	"res://assets/vehicles/police-car-01.glb",
+]
 const GRID_T := PI * 0.5 - 0.05
 
 var main
@@ -24,6 +30,7 @@ var _distance_label: Label
 var _race_state := 0 # 0 waiting for grid, 1 countdown, 2 race running
 var _countdown := 3.0
 var _ai: Array[Dictionary] = []
+var _ai_model_counter := 0
 var _race_message_time := 0.0
 
 
@@ -138,36 +145,45 @@ func _build_ai_grid() -> void:
 		_ai.append({"node": racer, "t": t, "lane": lane, "speed": 23.0 + float(i % 3) * 2.0, "grid_t": t})
 
 
-func _make_ai_car(root: Node3D, color: Color) -> void:
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = color
-	paint.metallic = 0.55
-	paint.roughness = 0.28
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.035, 0.07, 0.12)
-	glass.metallic = 0.75
-	glass.roughness = 0.12
-	var body := MeshInstance3D.new()
-	var body_mesh := BoxMesh.new()
-	body_mesh.size = Vector3(1.8, 0.58, 4.1)
-	body.mesh = body_mesh
-	body.material_override = paint
-	body.position.y = 0.35
-	root.add_child(body)
-	var cabin := MeshInstance3D.new()
-	var cabin_mesh := BoxMesh.new()
-	cabin_mesh.size = Vector3(1.45, 0.52, 1.9)
-	cabin.mesh = cabin_mesh
-	cabin.material_override = glass
-	cabin.position = Vector3(0, 0.82, -0.35)
-	root.add_child(cabin)
-	var spoiler := MeshInstance3D.new()
-	var spoiler_mesh := BoxMesh.new()
-	spoiler_mesh.size = Vector3(1.9, 0.12, 0.35)
-	spoiler.mesh = spoiler_mesh
-	spoiler.material_override = paint
-	spoiler.position = Vector3(0, 0.78, -1.85)
-	root.add_child(spoiler)
+func _make_ai_car(root: Node3D, _color: Color) -> void:
+	var model_path: String = OPPONENT_MODEL_PATHS[_ai_model_counter % OPPONENT_MODEL_PATHS.size()]
+	_ai_model_counter += 1
+	var packed := ResourceLoader.load(model_path) as PackedScene
+	if packed == null:
+		push_warning("Could not load AI vehicle model: " + model_path)
+		return
+	var model := packed.instantiate() as Node3D
+	if model == null:
+		push_warning("AI vehicle model is not a Node3D: " + model_path)
+		return
+	model.name = "ImportedOpponentCar"
+	model.rotation.y = PI
+	root.add_child(model)
+	var bounds := _measure_ai_model_bounds(model, Transform3D.IDENTITY)
+	if bounds.size.length() < 0.01:
+		model.scale = Vector3.ONE * 0.5
+		model.position.y = 0.1
+		return
+	var fit := minf(4.2 / maxf(bounds.size.z, 0.01), 1.8 / maxf(bounds.size.x, 0.01))
+	fit = minf(fit, 1.55 / maxf(bounds.size.y, 0.01))
+	model.scale = Vector3.ONE * fit
+	model.position.y = -bounds.position.y * fit + 0.08
+
+
+func _measure_ai_model_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
+	var combined := AABB()
+	var found := false
+	var node_xform := parent_xform * node.transform
+	if node is MeshInstance3D and node.mesh != null:
+		combined = node.mesh.get_aabb() * node_xform
+		found = true
+	for child in node.get_children():
+		if child is Node3D:
+			var child_bounds := _measure_ai_model_bounds(child, node_xform)
+			if child_bounds.size.length() > 0.001:
+				combined = combined.merge(child_bounds) if found else child_bounds
+				found = true
+	return combined if found else AABB()
 
 
 func _update_race_start(delta: float) -> void:
@@ -215,7 +231,7 @@ func _update_ai(delta: float) -> void:
 
 
 func _open_junction_wall_gaps() -> void:
-	# Open physical and visual gaps in the oval's outer barrier at each branch.
+	# Open indexed wall segments at the four branch-road connections.
 	var wall_body: StaticBody3D
 	for candidate in main.get_children():
 		if candidate is StaticBody3D:
@@ -224,57 +240,58 @@ func _open_junction_wall_gaps() -> void:
 				if child is CollisionShape3D:
 					shape_count += 1
 			if shape_count > 50:
-					wall_body = candidate
-					break
+				wall_body = candidate
+				break
 	if wall_body != null:
 		for segment in 96:
-			var open_segment := false
-			for center_index in [0, 24, 48, 72]:
-				var distance := absi(segment - center_index)
-				distance = mini(distance, 96 - distance)
-				if distance <= 1:
-					open_segment = true
-			if open_segment and segment < wall_body.get_child_count():
-					var collision := wall_body.get_child(segment) as CollisionShape3D
-					if collision != null:
-						collision.disabled = true
-	# Wall visuals are separate mesh instances, so hide the matching pieces too.
+			if _is_junction_segment(segment) and segment < wall_body.get_child_count():
+				var collision := wall_body.get_child(segment) as CollisionShape3D
+				if collision != null:
+					collision.disabled = true
 	for child in main.get_children():
-		if child is MeshInstance3D and child.mesh is BoxMesh:
-			var wall_mesh := child.mesh as BoxMesh
-			if is_equal_approx(wall_mesh.size.x, 1.0) and is_equal_approx(wall_mesh.size.y, 1.4):
-				var t := atan2(child.position.z / TRACK_B, child.position.x / TRACK_A)
-				if t < 0.0:
-					t += TAU
-				var segment := roundi(t / TAU * 96.0) % 96
-				for center_index in [0, 24, 48, 72]:
-					var distance := absi(segment - center_index)
-					distance = mini(distance, 96 - distance)
-					if distance <= 1:
-						child.visible = false
-					break
+		if child is MeshInstance3D and child.has_meta("track_wall_segment"):
+			if _is_junction_segment(int(child.get_meta("track_wall_segment"))):
+				child.visible = false
+
+
+func _is_junction_segment(segment: int) -> bool:
+	for center_index in [0, 24, 48, 72]:
+		var distance := absi(segment - center_index)
+		distance = mini(distance, 96 - distance)
+		if distance <= 1:
+			return true
+	return false
 
 
 func _build_junction_roads() -> void:
-	# Additive branch roads with connected T-junctions; the original oval stays intact.
-	for t in [0.0, PI * 0.5, PI, PI * 1.5]:
-		var radial := Vector3(cos(t), 0.0, sin(t)).normalized()
+	# Branch roads use the selected circuit's local tangent rather than assuming
+	# the oval's radial geometry, so each circuit gets connected junctions.
+	var branch_ends: Array[Vector3] = []
+	for junction_index in 4:
+		var t := TAU * float(junction_index) / 4.0
 		var center: Vector3 = main.track_pos(t)
-		var p1 := center + radial * 18.0
-		var p2 := center + radial * 42.0 + Vector3(0, 0, 0)
-		var p3 := center + radial * 68.0 + Vector3(-radial.z, 0, radial.x) * 22.0
-		var p4 := center + radial * 96.0 + Vector3(-radial.z, 0, radial.x) * 22.0
+		var tangent: Vector3 = main.track_tangent(t).normalized()
+		var outward: Vector3 = -tangent.cross(Vector3.UP).normalized()
+		var p1 := center + outward * 18.0
+		var p2 := center + outward * 42.0
+		var p3 := center + outward * 68.0 + tangent * 22.0
+		var p4 := center + outward * 96.0 + tangent * 22.0
 		var route: Array[Vector3] = [center, p1, p2, p3, p4]
 		_add_road_ribbon(route, 12.0, Color(0.12, 0.12, 0.14), 0.07, 0.0)
 		_add_road_ribbon(route, 0.35, Color(0.92, 0.92, 0.88), 0.09, -5.65)
 		_add_road_ribbon(route, 0.35, Color(0.92, 0.92, 0.88), 0.09, 5.65)
-		# A side spur creates a visible, drivable T-junction on each branch.
-		var spur: Array[Vector3] = [p2, p2 + Vector3(-radial.z, 0, radial.x) * 26.0]
+		var spur: Array[Vector3] = [p2, p2 + tangent * 26.0]
 		_add_road_ribbon(spur, 10.0, Color(0.12, 0.12, 0.14), 0.075, 0.0)
-	# Connect two outer branch ends to form a larger route network.
-	var east_end: Vector3 = main.track_pos(0.0) + Vector3(1, 0, 0) * 96.0 + Vector3(0, 0, 1) * 22.0
-	var west_end: Vector3 = main.track_pos(PI) + Vector3(-1, 0, 0) * 96.0 + Vector3(0, 0, -1) * 22.0
-	var connector: Array[Vector3] = [east_end, Vector3(300, 0, 230), Vector3(0, 0, 242), Vector3(-22, 0, 268), Vector3(-300, 0, 230), west_end]
+		branch_ends.append(p4)
+	var east_end: Vector3 = branch_ends[0]
+	var west_end: Vector3 = branch_ends[2]
+	var connector: Array[Vector3] = [
+		east_end,
+		east_end + Vector3(0, 0, 55),
+		(east_end + west_end) * 0.5 + Vector3(0, 0, 75),
+		west_end + Vector3(0, 0, 55),
+		west_end
+	]
 	_add_road_ribbon(connector, 12.0, Color(0.12, 0.12, 0.14), 0.07, 0.0)
 
 
