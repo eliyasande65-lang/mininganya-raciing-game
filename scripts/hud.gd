@@ -222,8 +222,8 @@ func _build_garage() -> void:
 	_garage.anchor_bottom = 0.5
 	_garage.offset_left = -330
 	_garage.offset_right = 330
-	_garage.offset_top = -340
-	_garage.offset_bottom = 340
+	_garage.offset_top = -350
+	_garage.offset_bottom = 350
 	_garage.visible = false
 	_root.add_child(_garage)
 
