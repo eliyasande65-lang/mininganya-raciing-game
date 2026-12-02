@@ -131,12 +131,14 @@ func _apply_model_paint(node: Node) -> void:
 	if node is MeshInstance3D and node.mesh != null:
 		var mesh_instance := node as MeshInstance3D
 		for surface in mesh_instance.mesh.get_surface_count():
-			var surface_name := mesh_instance.mesh.get_surface_name(surface).to_lower()
-			if not surface_name.contains("paint"):
-				continue
 			var source: Material = mesh_instance.get_surface_override_material(surface)
 			if source == null:
 				source = mesh_instance.mesh.surface_get_material(surface)
+			var surface_name := mesh_instance.mesh.get_surface_name(surface).to_lower()
+			if source != null:
+				surface_name += " " + source.resource_name.to_lower()
+			if not surface_name.contains("paint"):
+				continue
 			if source is StandardMaterial3D:
 				var painted := (source as StandardMaterial3D).duplicate() as StandardMaterial3D
 				var burnt := Color(0.12, 0.08, 0.06)
