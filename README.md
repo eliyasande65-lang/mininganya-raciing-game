@@ -22,3 +22,11 @@ On a phone, the on-screen < > BRAKE GAS zones work with several fingers at once.
    or press **Run workflow**.
 3. When it turns green, open the run and download **MINI-NGANYA-apk** at the bottom.
    Unzip it and install `MINI-NGANYA.apk` on your phone.
+
+## Cars and circuits
+- Open **SETTINGS** to choose Classic Oval, Mountain Run, City Junctions, or Figure Eight. Selecting a circuit reloads the race using the saved choice.
+- From Settings, choose **OPEN GARAGE / CAR DEALER** to buy or select vehicles. Rally Sport is the starter car; ownership and the selected car are saved.
+- Vehicle models are in `assets/vehicles/user/`; opponent and parked-car models are in `assets/vehicles/opponentsrandomcars/`.
+
+## Tree asset status
+The `assets/trees` folder currently contains only `trees9.mtl`; its OBJ geometry and referenced `Texture` images are not present. The game therefore uses its built-in tree scenery until those files are added.
