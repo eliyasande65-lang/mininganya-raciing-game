@@ -13,6 +13,8 @@ const OPPONENT_MODEL_PATHS := [
 	"res://assets/vehicles/user/2025_volkswagen_jetta_gli.glb",
 ]
 const GRID_T := PI * 0.5 - 0.05
+const ROAD_MODEL_PATH := "res://Texture/road/road__avenue__street.glb"
+const ROAD_TILE_COUNT := 72
 
 var main
 var _engine_player: AudioStreamPlayer
@@ -52,6 +54,7 @@ func _initialize_features() -> void:
 		call_deferred("_initialize_features")
 		return
 	_load_settings()
+	_correct_imported_road_tiles()
 	main.camera_follow_distance = _camera_distance
 	_add_engine_audio()
 	_build_ai_grid()
@@ -157,6 +160,49 @@ func _update_engine_audio(delta: float) -> void:
 	_engine_playback.push_buffer(samples)
 
 
+func _correct_imported_road_tiles() -> void:
+	# The imported road's GLB root already rotates its Z-up source into Godot's
+	# Y-up space. Its measured bounds are therefore X=width, Y=thickness,
+	# Z=length. The earlier code swapped Y and Z and collapsed the road surface.
+	var packed := load(ROAD_MODEL_PATH) as PackedScene
+	if packed == null:
+		push_warning("Road GLB failed to load for scale correction: " + ROAD_MODEL_PATH)
+		return
+	var probe := packed.instantiate() as Node3D
+	if probe == null:
+		push_warning("Road GLB root is not Node3D")
+		return
+	var bounds := _measure_ai_model_bounds(probe, Transform3D.IDENTITY)
+	probe.free()
+	if bounds.size.x < 0.01 or bounds.size.y < 0.01 or bounds.size.z < 0.01:
+		push_warning("Road GLB has invalid measured bounds")
+		return
+
+	var local_center := bounds.position + bounds.size * 0.5
+	var width_scale := ROAD_W / bounds.size.x
+	var thickness_scale := 0.08 / bounds.size.y
+	for i in ROAD_TILE_COUNT:
+		var t0 := TAU * float(i) / float(ROAD_TILE_COUNT)
+		var t1 := TAU * float(i + 1) / float(ROAD_TILE_COUNT)
+		var center: Vector3 = (main.track_pos(t0) + main.track_pos(t1)) * 0.5
+		var tangent: Vector3 = main.track_tangent((t0 + t1) * 0.5).normalized()
+		var segment_length: float = main.track_pos(t0).distance_to(main.track_pos(t1)) + 0.35
+		var length_scale := segment_length / bounds.size.z
+		# Local +Z follows the track tangent; local +Y remains vertical.
+		var basis := Basis.looking_at(-tangent, Vector3.UP)
+		basis = basis * Basis().scaled(Vector3(width_scale, thickness_scale, length_scale))
+		var tile_name := "ImportedRoadTile_%02d" % i
+		var road := main.get_node_or_null(tile_name) as Node3D
+		if road == null:
+			road = packed.instantiate() as Node3D
+			if road == null:
+				continue
+			road.name = tile_name
+			main.add_child(road)
+		var road_center := center + Vector3(0, 0.055, 0)
+		road.transform = Transform3D(basis, road_center - basis * local_center)
+
+
 func _build_ai_grid() -> void:
 	var colors := [
 		Color(0.9, 0.12, 0.08), Color(0.08, 0.3, 0.95), Color(0.95, 0.7, 0.08),
@@ -177,7 +223,8 @@ func _build_ai_grid() -> void:
 		racer.add_child(collision)
 		_make_ai_car(racer, colors[i])
 		main.add_child(racer)
-		var progress := -0.045 * float(i + 1)
+		# Keep the seven imported opponents close enough to read as a real grid.
+		var progress := 0.028 * float(i + 1)
 		var t := fposmod(GRID_T + progress, TAU)
 		var lane: float = lanes[i]
 		racer.global_transform = main.track_xform(t, lane, 0.0)
