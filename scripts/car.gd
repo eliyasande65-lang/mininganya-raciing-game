@@ -97,8 +97,7 @@ func _load_selected_car_model() -> void:
 		push_warning("Selected car model is not a Node3D: " + model_path)
 		return
 	model.name = "CarModel"
-	# glTF vehicles normally face -Z; this game's VehicleBody3D drives +Z.
-	model.rotation.y = PI
+	# Imported vehicle assets already face this game's local +Z forward axis.
 	_visual_root.add_child(model)
 	var bounds := _measure_model_bounds(model, Transform3D.IDENTITY)
 	if bounds.size.length() < 0.01:
