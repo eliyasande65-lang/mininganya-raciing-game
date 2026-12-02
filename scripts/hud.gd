@@ -21,6 +21,7 @@ var _zones := {}                   # "left"/"right"/"brake"/"gas" -> Panel
 var _speed_label: Label
 var _money_label: Label
 var _lap_label: Label
+var _race_position_label: Label
 var _dmg_bar: ProgressBar
 var _dmg_fill: StyleBoxFlat
 var _msg_label: Label
@@ -114,6 +115,18 @@ func _build_stats() -> void:
 	vb.add_child(_dmg_bar)
 	_lap_label = _label("Cross the white line to start", 20)
 	vb.add_child(_lap_label)
+
+	_race_position_label = _label("POSITION 1 / 8", 30, Color(1.0, 0.86, 0.24))
+	_race_position_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_race_position_label.anchor_left = 0.5
+	_race_position_label.anchor_right = 0.5
+	_race_position_label.anchor_top = 0.0
+	_race_position_label.anchor_bottom = 0.0
+	_race_position_label.offset_left = -180
+	_race_position_label.offset_right = 180
+	_race_position_label.offset_top = 18
+	_race_position_label.offset_bottom = 62
+	_root.add_child(_race_position_label)
 
 	_speed_label = _label("0 km/h", 54)
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -382,6 +395,10 @@ func set_lap(t: float, running: bool) -> void:
 		_lap_label.text = "LAP  %d:%05.2f" % [int(t) / 60, fmod(t, 60.0)]
 	else:
 		_lap_label.text = "Cross the white line to start"
+
+func set_race_position(position: int, total: int) -> void:
+	if _race_position_label != null:
+		_race_position_label.text = "POSITION  %d / %d" % [clampi(position, 1, total), total]
 
 
 func show_message(text: String, seconds: float = 2.5) -> void:
