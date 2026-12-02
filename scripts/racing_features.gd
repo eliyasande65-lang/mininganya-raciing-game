@@ -42,6 +42,7 @@ func _initialize_features() -> void:
 	_build_ai_grid()
 	_open_junction_wall_gaps()
 	_build_junction_roads()
+	_apply_grass_visual()
 	_build_settings_ui()
 	# Hold the original start/finish sensor until the grid is ready.
 	if main.gates.size() > 0:
@@ -313,6 +314,63 @@ func _add_top_triangle(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> v
 	st.add_vertex(b)
 	st.set_normal(Vector3.UP)
 	st.add_vertex(c)
+
+
+func _apply_grass_visual() -> void:
+	# Procedural detailed grass shading over the existing large terrain plane.
+	# It stays offline and avoids a stretched single-color ground.
+	var grass_shader := Shader.new()
+	grass_shader.code = """
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+varying vec3 world_position;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+float noise2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void vertex() {
+	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec2 p = world_position.xz;
+	float broad = noise2(p * 0.055);
+	float mid = noise2(p * 0.42);
+	float fine = noise2(p * 2.6);
+	vec3 grass = mix(vec3(0.075, 0.19, 0.045), vec3(0.24, 0.39, 0.085), broad);
+	grass = mix(grass, vec3(0.31, 0.43, 0.13), mid * 0.28);
+	grass *= 0.82 + fine * 0.34;
+
+	vec2 cell = floor(p * 1.75);
+	vec2 local = fract(p * 1.75);
+	float rnd = hash21(cell);
+	float blade_x = 0.5 + (rnd - 0.5) * 0.34 + sin(rnd * 6.283) * (local.y - 0.5) * 0.16;
+	float blade = smoothstep(0.055, 0.0, abs(local.x - blade_x));
+	blade *= smoothstep(0.98, 0.15, local.y);
+	float blade_color = hash21(cell + 17.7);
+	vec3 blade_tint = mix(vec3(0.12, 0.28, 0.045), vec3(0.34, 0.49, 0.14), blade_color);
+	grass = mix(grass, blade_tint, blade * 0.7);
+
+	ALBEDO = grass;
+	ROUGHNESS = 1.0;
+}
+"""
+	for child in main.get_children():
+		if child is MeshInstance3D and child.mesh is PlaneMesh:
+			var plane := child.mesh as PlaneMesh
+			if plane.size.x >= 1000.0 and plane.size.y >= 1000.0:
+				var material := ShaderMaterial.new()
+				material.shader = grass_shader
+				child.material_override = material
+				break
 
 
 func _build_settings_ui() -> void:
