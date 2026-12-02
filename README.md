@@ -25,8 +25,15 @@ On a phone, the on-screen < > BRAKE GAS zones work with several fingers at once.
 
 ## Cars and circuits
 - Open **SETTINGS** to choose Classic Oval, Mountain Run, City Junctions, or Figure Eight. Selecting a circuit reloads the race using the saved choice.
-- From Settings, choose **OPEN GARAGE / CAR DEALER** to buy or select vehicles. Rally Sport is the starter car; ownership and the selected car are saved.
-- Vehicle models are in `assets/vehicles/user/`; opponent and parked-car models are in `assets/vehicles/opponentsrandomcars/`.
+- From Settings, choose **OPEN GARAGE / CAR DEALER** to buy or select vehicles. Ferrari 288 GTO is the starter car; Land Rover Evoque and Volkswagen Jetta GLI can be purchased. Ownership and selection are saved.
+- The Ferrari, Land Rover and Volkswagen GLBs are also used by the opponents and parked traffic; the older opponent vehicles are no longer selected by the race engine.
 
-## Tree asset status
-The `assets/trees` folder currently contains only `trees9.mtl`; its OBJ geometry and referenced `Texture` images are not present. The game therefore uses its built-in tree scenery until those files are added.
+## Graphics assets and credits
+- Grass ground: `Texture/patchy-grass-and-dirt-2k.jpg`.
+- Road model: “Road_ Avenue_ street” by ahmagh2e, Sketchfab, CC BY 4.0 — https://sketchfab.com/3d-models/road--avenue--street-7f657c3eceb343ceaf5e542c50dab27a
+- Tree model: “Tree” by Epic_Tree_Store, Sketchfab, CC BY 4.0 — https://sketchfab.com/3d-models/tree-c25e5fc2bfa54d24a165a8a207c0a6d7
+- Ferrari 288 GTO by Ddiaz Design, Sketchfab, CC BY-NC-SA 4.0 — https://sketchfab.com/3d-models/1985-ferrari-288-gto-db4c6e1b648c410582135ba70729f0b6
+- Land Rover Range Rover Evoque by twr422, Sketchfab, CC BY 4.0 — https://sketchfab.com/3d-models/2023-land-rover-range-rover-evoque-f9997207d55d4f5eb9d02240986bd07f
+- Volkswagen Jetta GLI by Ddiaz Design, Sketchfab, CC BY-NC-SA 4.0 — https://sketchfab.com/3d-models/2025-volkswagen-jetta-gli-3708a8c3ccd84b7299ab294b33ec3f22
+
+**License note:** Ferrari and Volkswagen assets are non-commercial ShareAlike. Check those terms before commercial release; any adapted versions may need to be shared under the same license.
