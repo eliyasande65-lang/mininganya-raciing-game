@@ -243,8 +243,8 @@ func _update_ai(delta: float) -> void:
 		var t: float = float(racer["t"])
 		var speed: float = float(racer["speed"])
 		var lane: float = float(racer["lane"])
-		var radius := sqrt(pow(TRACK_A * sin(t), 2.0) + pow(TRACK_B * cos(t), 2.0))
-		t = fmod(t + speed * delta / maxf(radius, 1.0), TAU)
+		var arc_rate := (main.track_pos(t + 0.001) - main.track_pos(t - 0.001)).length() / 0.002
+		t = fposmod(t + speed * delta / maxf(arc_rate, 1.0), TAU)
 		racer["t"] = t
 		var node: Node3D = racer["node"]
 		node.global_transform = main.track_xform(t, lane, 0.0)
