@@ -3,6 +3,8 @@ extends Node
 ## driving, checkpoint, garage and prize systems remain untouched.
 
 const ENGINE_RATE := 22050
+const TRACK_A := 260.0
+const TRACK_B := 200.0
 const AI_COUNT := 4
 const GRID_T := PI * 0.5 - 0.05
 
@@ -193,7 +195,7 @@ func _update_ai(delta: float) -> void:
 		var t: float = float(racer["t"])
 		var speed: float = float(racer["speed"])
 		var lane: float = float(racer["lane"])
-		var radius := sqrt(pow(main.TRACK_A * sin(t), 2.0) + pow(main.TRACK_B * cos(t), 2.0))
+		var radius := sqrt(pow(TRACK_A * sin(t), 2.0) + pow(TRACK_B * cos(t), 2.0))
 		t = fmod(t + speed * delta / maxf(radius, 1.0), TAU)
 		racer["t"] = t
 		var node: Node3D = racer["node"]
@@ -217,9 +219,9 @@ func _build_junction_roads() -> void:
 		var spur: Array[Vector3] = [p2, p2 + Vector3(-radial.z, 0, radial.x) * 26.0]
 		_add_road_ribbon(spur, 10.0, Color(0.12, 0.12, 0.14), 0.075, 0.0)
 	# Connect two outer branch ends to form a larger route network.
-	var north_west := main.track_pos(PI * 0.5) + Vector3(-1, 0, 0) * 96.0 + Vector3(0, 0, -22.0)
-	var north_east := main.track_pos(PI * 1.5) + Vector3(1, 0, 0) * 96.0 + Vector3(0, 0, 22.0)
-	var connector: Array[Vector3] = [north_west, (north_west + north_east) * 0.5 + Vector3(0, 0, -25), north_east]
+	var east_end := main.track_pos(0.0) + Vector3(1, 0, 0) * 96.0 + Vector3(0, 0, 1) * 22.0
+	var west_end := main.track_pos(PI) + Vector3(-1, 0, 0) * 96.0 + Vector3(0, 0, -1) * 22.0
+	var connector: Array[Vector3] = [east_end, Vector3(300, 0, 230), Vector3(0, 0, 270), Vector3(-300, 0, 230), west_end]
 	_add_road_ribbon(connector, 12.0, Color(0.12, 0.12, 0.14), 0.07, 0.0)
 
 
