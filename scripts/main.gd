@@ -16,7 +16,8 @@ const PARKED_MODEL_PATHS := [
 	"res://assets/vehicles/user/2025_volkswagen_jetta_gli.glb"
 ]
 const ROAD_MODEL_PATH := "res://Texture/road/road__avenue__street.glb"
-const TREE_MODEL_PATH := "res://Texture/tree.glb"
+const TREE_MODEL_PATH := "res://assets/trees/tree.glb"
+const TREE_ANIMATED_MODEL_PATH := "res://assets/trees/tree_animate.glb"
 
 const BASE_PRIZE := 15000     # KSh for finishing a lap
 const BONUS_PER_SECOND := 400 # KSh per second faster than PAR_TIME
@@ -33,7 +34,7 @@ var lap_time := 0.0
 var next_gate := 1                  # gates 1..3 are checkpoints, 0 is start/finish
 var last_safe_xform: Transform3D
 var _cam_dir := Vector3.FORWARD
-var camera_follow_distance := 4.4
+var camera_follow_distance := 8.5
 var _rng := RandomNumberGenerator.new()
 var _route_points: Array[Vector3] = []
 var _parked_model_index := 0
@@ -264,7 +265,7 @@ func _build_imported_road_segments() -> void:
 	var local_center := bounds.position + bounds.size * 0.5
 	var width_scale := ROAD_W / maxf(bounds.size.x, 0.01)
 	var thickness_scale := 0.08 / maxf(bounds.size.z, 0.01)
-	const ROAD_TILES := 36
+	const ROAD_TILES := 72
 	for i in ROAD_TILES:
 		var t0 := TAU * float(i) / float(ROAD_TILES)
 		var t1 := TAU * float(i + 1) / float(ROAD_TILES)
@@ -330,28 +331,37 @@ func _multimesh(mesh: Mesh, mat: Material, xforms: Array[Transform3D]) -> void:
 
 
 func _build_scenery() -> void:
-	# Use the imported, textured tree mesh instead of spherical foliage.
+	# Prefer the tree asset uploaded in assets/trees. The animated GLB is a
+	# fallback in case the static import is unavailable on a build runner.
 	var packed := load(TREE_MODEL_PATH) as PackedScene
+	if packed == null:
+		packed = load(TREE_ANIMATED_MODEL_PATH) as PackedScene
 	if packed == null:
 		push_warning("Tree GLB failed to load: " + TREE_MODEL_PATH)
 		return
-	for i in 32:
-		var t := _rng.randf() * TAU
-		var inside := _rng.randf() < 0.32
-		var offset := -_rng.randf_range(30.0, 82.0) if inside else _rng.randf_range(28.0, 105.0)
-		var p := track_pos(t, offset)
+
+	# Place trees at regular intervals beside the track so they are guaranteed
+	# to appear in the player's view instead of being scattered too far away.
+	const TREE_COUNT := 72
+	for i in TREE_COUNT:
+		var t := TAU * float(i) / float(TREE_COUNT) + _rng.randf_range(-0.018, 0.018)
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var offset := side * _rng.randf_range(ROAD_W * 0.5 + 9.0, ROAD_W * 0.5 + 38.0)
+		var p := track_pos(t, offset) + Vector3(0, 0.02, 0)
 		var tree := packed.instantiate() as Node3D
 		if tree == null:
 			continue
-		tree.name = "ImportedTree_%03d" % i
+		tree.name = "UploadedTree_%03d" % i
 		var bounds := _measure_vehicle_bounds(tree, Transform3D.IDENTITY)
 		if bounds.size.length() < 0.01:
 			tree.free()
 			continue
-		var target_height := _rng.randf_range(6.0, 10.5)
-		var scale := target_height / maxf(bounds.size.y, 0.01)
+
+		var target_height := _rng.randf_range(8.0, 12.5)
+		var tree_height := maxf(bounds.size.y, 0.01)
+		var tree_scale := target_height / tree_height
 		var yaw := _rng.randf_range(0.0, TAU)
-		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale)
+		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale)
 		var ground_anchor := Vector3(
 			bounds.position.x + bounds.size.x * 0.5,
 			bounds.position.y,
@@ -524,7 +534,7 @@ func _spawn_car() -> void:
 
 func _build_camera() -> void:
 	camera = Camera3D.new()
-	camera.fov = 52.0
+	camera.fov = 54.0
 	camera.far = 900.0
 	add_child(camera)
 	camera.current = true
@@ -575,11 +585,11 @@ func _update_camera(delta: float) -> void:
 	fwd = fwd.normalized()
 	_cam_dir = _cam_dir.lerp(fwd, clampf(5.0 * delta, 0.0, 1.0)).normalized()
 	var dist := camera_follow_distance
-	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, 1.8, 0)
+	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, 2.6, 0)
 	camera.global_position = camera.global_position.lerp(target_pos, clampf(5.5 * delta, 0.0, 1.0))
-	camera.look_at(car.global_position + _cam_dir * 1.6 + Vector3(0, 0.8, 0), Vector3.UP)
+	camera.look_at(car.global_position + _cam_dir * 2.0 + Vector3(0, 1.0, 0), Vector3.UP)
 	# Keep FOV constant: zoom pumping caused the previous in/out camera shake.
-	camera.fov = 45.0
+	camera.fov = 54.0
 
 
 # ------------------------------------------------------------- race rules --
