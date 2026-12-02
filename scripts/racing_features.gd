@@ -8,15 +8,14 @@ const TRACK_B := 200.0
 const ROAD_W := 16.0
 const AI_COUNT := 7
 const OPPONENT_MODEL_PATHS := [
-	"res://assets/vehicles/opponentsrandomcars/suv-01.glb",
-	"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",
-	"res://assets/vehicles/opponentsrandomcars/box-truck-01.glb",
-	"res://assets/vehicles/police-car-01.glb",
+	"res://assets/vehicles/user/1985_ferrari_288_gto.glb",
+	"res://assets/vehicles/user/2023_land_rover_range_rover_evoque.glb",
+	"res://assets/vehicles/user/2025_volkswagen_jetta_gli.glb",
 ]
 const GRID_T := PI * 0.5 - 0.05
 
 var main
-var _engine_player: AudioStreamPlayer3D
+var _engine_player: AudioStreamPlayer
 var _engine_playback: AudioStreamGeneratorPlayback
 var _phase := 0.0
 var _engine_level := 0.0
@@ -26,7 +25,7 @@ var _player_progress := 0.0
 var _player_last_t := GRID_T
 var _player_progress_initialized := false
 var _settings_backdrop: ColorRect
-var _volume := 0.72
+var _volume := 0.95
 var _camera_distance := 7.5
 var _settings_panel: PanelContainer
 var _volume_slider: HSlider
@@ -72,12 +71,13 @@ func _initialize_features() -> void:
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://race_settings.cfg") == OK:
-		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.72)), 0.0, 1.0)
-		var saved_distance := float(cfg.get_value("camera", "follow_distance", 4.4))
-		# Old versions stored 7.5–18 m, which would keep the new close camera far away.
-		if saved_distance > 6.5:
-			saved_distance = 4.4
-		_camera_distance = clampf(saved_distance, 3.4, 6.5)
+		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.95)), 0.0, 1.0)
+		var saved_distance := float(cfg.get_value("camera", "follow_distance", 8.5))
+		# Reset the old close-up preset so the player car and AI share a
+		# balanced perspective instead of the player's car filling the view.
+		if saved_distance < 7.0 or saved_distance > 12.0:
+			saved_distance = 8.5
+		_camera_distance = clampf(saved_distance, 7.0, 12.0)
 
 
 func _save_settings() -> void:
@@ -90,12 +90,12 @@ func _save_settings() -> void:
 func _add_engine_audio() -> void:
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = ENGINE_RATE
-	generator.buffer_length = 1.0
-	_engine_player = AudioStreamPlayer3D.new()
+	generator.buffer_length = 0.5
+	# A non-spatial player keeps engine sound clearly audible on phone
+	# speakers and avoids 3D distance attenuation from the chase camera.
+	_engine_player = AudioStreamPlayer.new()
 	_engine_player.name = "ProceduralEngineAudio"
 	_engine_player.stream = generator
-	_engine_player.unit_size = 9.0
-	_engine_player.max_distance = 75.0
 	_engine_player.volume_db = linear_to_db(maxf(_volume, 0.001))
 	main.car.add_child(_engine_player)
 	_engine_player.play()
@@ -115,15 +115,27 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_engine_audio(delta: float) -> void:
+	if not is_instance_valid(_engine_player):
+		return
+	if not _engine_player.playing:
+		_engine_player.play()
+		_engine_playback = null
+
 	var throttle: float = clampf(main.car.throttle_input, 0.0, 1.0)
 	var speed_ratio: float = clampf(main.car.speed_kmh() / 170.0, 0.0, 1.0)
-	var target_level := 0.06 + throttle * 0.34 + speed_ratio * 0.22
-	_engine_level = lerpf(_engine_level, target_level, clampf(delta * 2.8, 0.0, 1.0))
+	var target_level := 0.14 + throttle * 0.48 + speed_ratio * 0.28
+	_engine_level = lerpf(_engine_level, target_level, clampf(delta * 3.2, 0.0, 1.0))
 	var target_frequency := 48.0 + speed_ratio * 78.0 + throttle * 34.0
 	_engine_player.pitch_scale = 1.0
-	_engine_player.volume_db = linear_to_db(maxf(_volume, 0.0001))
+	_engine_player.volume_db = linear_to_db(maxf(_volume, 0.001))
+
+	# Generator playback can be null immediately after play(); reacquire it
+	# during later frames rather than permanently leaving the engine silent.
 	if _engine_playback == null:
-		return
+		_engine_playback = _engine_player.get_stream_playback() as AudioStreamGeneratorPlayback
+		if _engine_playback == null:
+			return
+
 	var frames := mini(_engine_playback.get_frames_available(), maxi(256, int(ENGINE_RATE * delta * 1.25)))
 	if frames <= 0:
 		return
@@ -131,21 +143,18 @@ func _update_engine_audio(delta: float) -> void:
 	samples.resize(frames)
 	var start_frequency := _engine_frequency
 	var start_gain := _engine_gain
-	var end_gain := minf(0.24, _engine_level * 0.22)
+	var end_gain := minf(0.46, _engine_level * 0.48)
 	for i in frames:
 		var blend: float = float(i + 1) / float(frames)
 		var frequency := lerpf(start_frequency, target_frequency, blend)
 		_engine_gain = lerpf(start_gain, end_gain, blend)
 		_phase = fposmod(_phase + TAU * frequency / float(ENGINE_RATE), TAU)
-		# A clean fundamental and very restrained second harmonic. No subharmonic
-		# beat, phase wobble, or hard block-to-block gain changes.
-		var tone := sin(_phase) * 0.88 + sin(_phase * 2.0) * 0.12
+		var tone := sin(_phase) * 0.62 + sin(_phase * 2.0) * 0.26 + sin(_phase * 3.0) * 0.12
 		var sample := tone * _engine_gain
 		samples[i] = Vector2(sample, sample)
 	_engine_frequency = target_frequency
 	_engine_gain = end_gain
 	_engine_playback.push_buffer(samples)
-
 
 
 func _build_ai_grid() -> void:
@@ -662,8 +671,8 @@ func _build_settings_ui() -> void:
 	_distance_label.add_theme_color_override("font_color", Color(0.86, 0.88, 0.94))
 	vb.add_child(_distance_label)
 	_distance_slider = HSlider.new()
-	_distance_slider.min_value = 3.4
-	_distance_slider.max_value = 6.5
+	_distance_slider.min_value = 7.0
+	_distance_slider.max_value = 12.0
 	_distance_slider.step = 0.5
 	_distance_slider.value = _camera_distance
 	_distance_slider.value_changed.connect(_on_distance_changed)
@@ -732,7 +741,7 @@ func _on_volume_changed(value: float) -> void:
 
 
 func _on_distance_changed(value: float) -> void:
-	_camera_distance = clampf(value, 3.4, 6.5)
+	_camera_distance = clampf(value, 7.0, 12.0)
 	main.camera_follow_distance = _camera_distance
 	_update_setting_labels()
 	_save_settings()
@@ -742,4 +751,4 @@ func _update_setting_labels() -> void:
 	if _volume_label != null:
 		_volume_label.text = "Engine sound volume: %d%%" % int(_volume * 100.0)
 	if _distance_label != null:
-		_distance_label.text = "Camera framing: %.1f m  ·  close-up" % _camera_distance
+		_distance_label.text = "Camera framing: %.1f m  ·  balanced" % _camera_distance
