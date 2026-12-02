@@ -91,6 +91,34 @@ func _build_body() -> void:
 	_box(Vector3(0.4, 0.15, 0.08), Vector3(-0.65, 0.5, -2.12), rear_light)
 	_box(Vector3(0.4, 0.15, 0.08), Vector3(0.65, 0.5, -2.12), rear_light)
 
+	# Extra bodywork details make the simple collision car read more like a road car.
+	var windshield := _box(Vector3(1.28, 0.045, 0.62), Vector3(0, 0.83, 0.52), glass)
+	windshield.rotation.x = -0.48
+	var rear_glass := _box(Vector3(1.24, 0.045, 0.52), Vector3(0, 0.82, -1.15), glass)
+	rear_glass.rotation.x = 0.48
+	for side in [-1.0, 1.0]:
+		var side_window := _box(Vector3(0.045, 0.28, 1.1), Vector3(side * 0.785, 0.9, -0.38), glass)
+		var mirror := MeshInstance3D.new()
+		var mirror_mesh := SphereMesh.new()
+		mirror_mesh.radius = 0.16
+		mirror_mesh.height = 0.2
+		mirror.mesh = mirror_mesh
+		mirror.material_override = _body_mat
+		mirror.scale = Vector3(0.8, 0.65, 1.0)
+		mirror.position = Vector3(side * 1.0, 0.78, 0.55)
+		add_child(mirror)
+		_box(Vector3(0.12, 0.18, 2.7), Vector3(side * 0.88, 0.15, 0), _body_mat)
+	# Front grille, lower bumper and rear diffuser.
+	var grille_mat := StandardMaterial3D.new()
+	grille_mat.albedo_color = Color(0.018, 0.025, 0.03)
+	grille_mat.roughness = 0.7
+	_box(Vector3(0.78, 0.2, 0.06), Vector3(0, 0.29, 2.14), grille_mat)
+	_box(Vector3(1.65, 0.16, 0.18), Vector3(0, 0.18, 2.12), _body_mat)
+	_box(Vector3(1.6, 0.14, 0.16), Vector3(0, 0.18, -2.12), _body_mat)
+	# A low rear lip and brake-light strip.
+	_box(Vector3(1.72, 0.1, 0.24), Vector3(0, 0.72, -1.95), _body_mat)
+	_box(Vector3(1.0, 0.055, 0.04), Vector3(0, 0.57, -2.17), rear_light)
+
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(1.8, 0.55, 4.2)
