@@ -72,7 +72,11 @@ func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://race_settings.cfg") == OK:
 		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.72)), 0.0, 1.0)
-		_camera_distance = clampf(float(cfg.get_value("camera", "follow_distance", 4.4)), 3.4, 6.5)
+		var saved_distance := float(cfg.get_value("camera", "follow_distance", 4.4))
+		# Old versions stored 7.5–18 m, which would keep the new close camera far away.
+		if saved_distance > 6.5:
+			saved_distance = 4.4
+		_camera_distance = clampf(saved_distance, 3.4, 6.5)
 
 
 func _save_settings() -> void:
