@@ -119,7 +119,7 @@ func _update_camera_distance(delta: float) -> void:
 		return
 	direction = direction.normalized()
 	var speed_extra := clampf(main.car.speed_kmh() / 200.0, 0.0, 1.0) * 2.5
-	var target := main.car.global_position - direction * (_camera_distance + speed_extra) + Vector3(0, 3.0, 0)
+	var target: Vector3 = main.car.global_position - direction * (_camera_distance + speed_extra) + Vector3(0, 3.0, 0)
 	main.camera.global_position = main.camera.global_position.lerp(target, clampf(delta * 8.0, 0.0, 1.0))
 	main.camera.look_at(main.car.global_position + direction * 4.0 + Vector3(0, 1.0, 0), Vector3.UP)
 
@@ -132,7 +132,7 @@ func _build_ai_grid() -> void:
 		_make_ai_car(racer, colors[i])
 		main.add_child(racer)
 		var t := GRID_T - 0.045 * float(i + 1)
-		var lane := [-4.2, 4.2, -4.2, 4.2][i]
+		var lane: float = [-4.2, 4.2, -4.2, 4.2][i]
 		racer.global_transform = main.track_xform(t, lane, 0.9)
 		_ai.append({"node": racer, "t": t, "lane": lane, "speed": 23.0 + float(i % 3) * 2.0, "grid_t": t})
 
@@ -174,8 +174,8 @@ func _update_race_start(delta: float) -> void:
 		return
 	var grid_position: Vector3 = main.track_pos(GRID_T)
 	grid_position.y = main.car.global_position.y
-	var aligned := main.car.global_position.distance_to(grid_position) < 5.5
-	var stopped := main.car.linear_velocity.length() < 1.6
+	var aligned: bool = main.car.global_position.distance_to(grid_position) < 5.5
+	var stopped: bool = main.car.linear_velocity.length() < 1.6
 	if _race_state == 0:
 		if aligned and stopped:
 			_race_state = 1
@@ -271,8 +271,8 @@ func _build_junction_roads() -> void:
 		var spur: Array[Vector3] = [p2, p2 + Vector3(-radial.z, 0, radial.x) * 26.0]
 		_add_road_ribbon(spur, 10.0, Color(0.12, 0.12, 0.14), 0.075, 0.0)
 	# Connect two outer branch ends to form a larger route network.
-	var east_end := main.track_pos(0.0) + Vector3(1, 0, 0) * 96.0 + Vector3(0, 0, 1) * 22.0
-	var west_end := main.track_pos(PI) + Vector3(-1, 0, 0) * 96.0 + Vector3(0, 0, -1) * 22.0
+	var east_end: Vector3 = main.track_pos(0.0) + Vector3(1, 0, 0) * 96.0 + Vector3(0, 0, 1) * 22.0
+	var west_end: Vector3 = main.track_pos(PI) + Vector3(-1, 0, 0) * 96.0 + Vector3(0, 0, -1) * 22.0
 	var connector: Array[Vector3] = [east_end, Vector3(300, 0, 230), Vector3(0, 0, 242), Vector3(-22, 0, 268), Vector3(-300, 0, 230), west_end]
 	_add_road_ribbon(connector, 12.0, Color(0.12, 0.12, 0.14), 0.07, 0.0)
 
