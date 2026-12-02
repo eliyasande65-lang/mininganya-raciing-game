@@ -342,7 +342,7 @@ func _build_scenery() -> void:
 
 	# Place trees at regular intervals beside the track so they are guaranteed
 	# to appear in the player's view instead of being scattered too far away.
-	const TREE_COUNT := 72
+	const TREE_COUNT := 80
 	for i in TREE_COUNT:
 		var t := TAU * float(i) / float(TREE_COUNT) + _rng.randf_range(-0.018, 0.018)
 		var side := -1.0 if i % 2 == 0 else 1.0
