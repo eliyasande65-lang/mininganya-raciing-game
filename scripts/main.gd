@@ -239,9 +239,9 @@ func _build_road() -> void:
 	# road GLB across it so its original asphalt markings/material are visible.
 	_ribbon(0.0, ROAD_W, Color(0.09, 0.09, 0.10), 0.025)
 	_build_imported_road_segments()
-	_ribbon(ROAD_W * 0.5 - 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.15)
+	_ribbon(ROAD_W * 0.5 - 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.095)
 	_ribbon(-ROAD_W * 0.5 + 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.15)
-	_ribbon(0.0, 0.3, Color(0.95, 0.8, 0.1), 0.16, true)
+	_ribbon(0.0, 0.3, Color(0.95, 0.8, 0.1), 0.105, true)
 
 
 func _build_imported_road_segments() -> void:
@@ -279,8 +279,9 @@ func _build_imported_road_segments() -> void:
 		if road == null:
 			continue
 		road.name = "ImportedRoadTile_%02d" % i
+		_set_geometry_shadow(road, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 		add_child(road)
-		var road_center := center + Vector3(0, 0.055, 0)
+		var road_center := center + Vector3(0, 0.04, 0)
 		road.transform = Transform3D(basis, road_center - basis * local_center)
 
 
@@ -429,6 +430,13 @@ func _make_parked_car(xf: Transform3D, _color: Color) -> void:
 		push_warning("Could not load parked vehicle model: " + model_path)
 	add_child(rb)
 	rb.global_transform = xf
+
+
+func _set_geometry_shadow(node: Node, setting: int) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = setting
+	for child in node.get_children():
+		_set_geometry_shadow(child, setting)
 
 
 func _measure_vehicle_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
