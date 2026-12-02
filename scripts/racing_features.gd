@@ -157,7 +157,6 @@ func _make_ai_car(root: Node3D, _color: Color) -> void:
 		push_warning("AI vehicle model is not a Node3D: " + model_path)
 		return
 	model.name = "ImportedOpponentCar"
-	model.rotation.y = PI
 	root.add_child(model)
 	var bounds := _measure_ai_model_bounds(model, Transform3D.IDENTITY)
 	if bounds.size.length() < 0.01:
