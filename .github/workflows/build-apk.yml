@@ -23,7 +23,7 @@ jobs:
       - name: Put export templates where Godot looks for them
         run: |
           mkdir -v -p "$HOME/.local/share/godot/export_templates/"
-          mv /root/.local/share/godot/export_templates/4.7.2.stable "$HOME/.local/share/godot/export_templates/4.3.stable"
+          mv /root/.local/share/godot/export_templates/4.7.2.stable "$HOME/.local/share/godot/export_templates/4.7.2.stable"
 
       - name: Create a debug signing key
         run: |
