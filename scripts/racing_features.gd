@@ -16,7 +16,7 @@ const OPPONENT_MODEL_PATHS := [
 const GRID_T := PI * 0.5 - 0.05
 
 var main
-var _engine_player: AudioStreamPlayer3D
+var _engine_player: AudioStreamPlayer
 var _engine_playback: AudioStreamGeneratorPlayback
 var _phase := 0.0
 var _engine_level := 0.0
@@ -26,8 +26,8 @@ var _player_progress := 0.0
 var _player_last_t := GRID_T
 var _player_progress_initialized := false
 var _settings_backdrop: ColorRect
-var _volume := 0.72
-var _camera_distance := 7.5
+var _volume := 0.85
+var _camera_distance := 8.5
 var _settings_panel: PanelContainer
 var _volume_slider: HSlider
 var _distance_slider: HSlider
@@ -72,12 +72,12 @@ func _initialize_features() -> void:
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://race_settings.cfg") == OK:
-		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.72)), 0.0, 1.0)
-		var saved_distance := float(cfg.get_value("camera", "follow_distance", 4.4))
-		# Old versions stored 7.5–18 m, which would keep the new close camera far away.
-		if saved_distance > 6.5:
-			saved_distance = 4.4
-		_camera_distance = clampf(saved_distance, 3.4, 6.5)
+		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.85)), 0.0, 1.0)
+		var saved_distance := float(cfg.get_value("camera", "follow_distance", 8.5))
+		# Migrate the old close-up camera value to a wider, race-friendly frame.
+		if saved_distance < 6.5 or saved_distance > 12.0:
+			saved_distance = 8.5
+		_camera_distance = clampf(saved_distance, 6.5, 10.5)
 
 
 func _save_settings() -> void:
@@ -90,12 +90,12 @@ func _save_settings() -> void:
 func _add_engine_audio() -> void:
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = ENGINE_RATE
-	generator.buffer_length = 1.0
-	_engine_player = AudioStreamPlayer3D.new()
-	_engine_player.name = "ProceduralEngineAudio"
+	generator.buffer_length = 0.35
+	# Non-spatial playback guarantees the engine reaches phone speakers even
+	# when the camera is several metres behind the car.
+	_engine_player = AudioStreamPlayer.new()
+	_engine_player.name = "ProceduralEngineAndBrakeAudio"
 	_engine_player.stream = generator
-	_engine_player.unit_size = 9.0
-	_engine_player.max_distance = 75.0
 	_engine_player.volume_db = linear_to_db(maxf(_volume, 0.001))
 	main.car.add_child(_engine_player)
 	_engine_player.play()
@@ -115,37 +115,43 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_engine_audio(delta: float) -> void:
+	if not is_instance_valid(_engine_player):
+		return
 	var throttle: float = clampf(main.car.throttle_input, 0.0, 1.0)
 	var speed_ratio: float = clampf(main.car.speed_kmh() / 170.0, 0.0, 1.0)
-	var target_level := 0.06 + throttle * 0.34 + speed_ratio * 0.22
-	_engine_level = lerpf(_engine_level, target_level, clampf(delta * 2.8, 0.0, 1.0))
-	var target_frequency := 48.0 + speed_ratio * 78.0 + throttle * 34.0
-	_engine_player.pitch_scale = 1.0
+	var target_level := 0.20 + throttle * 0.48 + speed_ratio * 0.30
+	_engine_level = lerpf(_engine_level, target_level, clampf(delta * 3.2, 0.0, 1.0))
+	var target_frequency := 58.0 + speed_ratio * 92.0 + throttle * 42.0
 	_engine_player.volume_db = linear_to_db(maxf(_volume, 0.0001))
 	if _engine_playback == null:
 		return
-	var frames := mini(_engine_playback.get_frames_available(), maxi(256, int(ENGINE_RATE * delta * 1.25)))
+	var frames := mini(_engine_playback.get_frames_available(), maxi(256, int(ENGINE_RATE * delta * 1.5)))
 	if frames <= 0:
 		return
 	var samples := PackedVector2Array()
 	samples.resize(frames)
 	var start_frequency := _engine_frequency
 	var start_gain := _engine_gain
-	var end_gain := minf(0.24, _engine_level * 0.22)
+	var end_gain := minf(0.48, _engine_level * 0.62)
+	var brake_input: float = clampf(main.car.brake_input, 0.0, 1.0)
+	var brake_gain: float = brake_input * speed_ratio
+	var brake_frequency := 720.0 + speed_ratio * 420.0
 	for i in frames:
 		var blend: float = float(i + 1) / float(frames)
 		var frequency := lerpf(start_frequency, target_frequency, blend)
-		_engine_gain = lerpf(start_gain, end_gain, blend)
+		var gain := lerpf(start_gain, end_gain, blend)
 		_phase = fposmod(_phase + TAU * frequency / float(ENGINE_RATE), TAU)
-		# A clean fundamental and very restrained second harmonic. No subharmonic
-		# beat, phase wobble, or hard block-to-block gain changes.
-		var tone := sin(_phase) * 0.88 + sin(_phase * 2.0) * 0.12
-		var sample := tone * _engine_gain
+		_brake_phase = fposmod(_brake_phase + TAU * brake_frequency / float(ENGINE_RATE), TAU)
+		var tone := sin(_phase) * 0.76 + sin(_phase * 2.0) * 0.17 + sin(_phase * 3.0) * 0.07
+		var engine_sample := tone * gain
+		# Brake squeal plus a short tyre hiss when braking at speed.
+		var squeal := sin(_brake_phase) * brake_gain * 0.12
+		var hiss := randf_range(-1.0, 1.0) * brake_gain * 0.045
+		var sample := clampf(engine_sample + squeal + hiss, -0.95, 0.95)
 		samples[i] = Vector2(sample, sample)
 	_engine_frequency = target_frequency
 	_engine_gain = end_gain
 	_engine_playback.push_buffer(samples)
-
 
 
 func _build_ai_grid() -> void:
@@ -732,7 +738,7 @@ func _on_volume_changed(value: float) -> void:
 
 
 func _on_distance_changed(value: float) -> void:
-	_camera_distance = clampf(value, 3.4, 6.5)
+	_camera_distance = clampf(value, 6.5, 10.5)
 	main.camera_follow_distance = _camera_distance
 	_update_setting_labels()
 	_save_settings()
