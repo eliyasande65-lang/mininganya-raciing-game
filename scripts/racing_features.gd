@@ -31,6 +31,7 @@ func _ready() -> void:
 	_load_settings()
 	_add_engine_audio()
 	_build_ai_grid()
+	_open_junction_wall_gaps()
 	_build_junction_roads()
 	_build_settings_ui()
 	# Hold the original start/finish sensor until the grid is ready.
@@ -200,6 +201,47 @@ func _update_ai(delta: float) -> void:
 		racer["t"] = t
 		var node: Node3D = racer["node"]
 		node.global_transform = main.track_xform(t, lane, 0.9)
+
+
+func _open_junction_wall_gaps() -> void:
+	# Open physical and visual gaps in the oval's outer barrier at each branch.
+	var wall_body: StaticBody3D
+	for candidate in main.get_children():
+		if candidate is StaticBody3D:
+			var shape_count := 0
+			for child in candidate.get_children():
+				if child is CollisionShape3D:
+					shape_count += 1
+			if shape_count > 50:
+					wall_body = candidate
+					break
+	if wall_body != null:
+		for segment in 96:
+			var open_segment := false
+			for center_index in [0, 24, 48, 72]:
+				var distance := absi(segment - center_index)
+				distance = mini(distance, 96 - distance)
+				if distance <= 1:
+					open_segment = true
+			if open_segment and segment < wall_body.get_child_count():
+					var collision := wall_body.get_child(segment) as CollisionShape3D
+					if collision != null:
+						collision.disabled = true
+	# Wall visuals are separate mesh instances, so hide the matching pieces too.
+	for child in main.get_children():
+		if child is MeshInstance3D and child.mesh is BoxMesh:
+			var wall_mesh := child.mesh as BoxMesh
+			if is_equal_approx(wall_mesh.size.x, 1.0) and is_equal_approx(wall_mesh.size.y, 1.4):
+				var t := atan2(child.position.z / TRACK_B, child.position.x / TRACK_A)
+				if t < 0.0:
+					t += TAU
+				var segment := roundi(t / TAU * 96.0) % 96
+				for center_index in [0, 24, 48, 72]:
+					var distance := absi(segment - center_index)
+					distance = mini(distance, 96 - distance)
+					if distance <= 1:
+						child.visible = false
+					break
 
 
 func _build_junction_roads() -> void:
