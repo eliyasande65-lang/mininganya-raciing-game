@@ -123,7 +123,7 @@ func _update_engine_audio(delta: float) -> void:
 	_engine_player.volume_db = linear_to_db(maxf(_volume, 0.0001))
 	if _engine_playback == null:
 		return
-	var frames := mini(_engine_playback.get_frames_available(), 2048)
+	var frames := mini(_engine_playback.get_frames_available(), maxi(256, int(ENGINE_RATE * delta * 1.25)))
 	if frames <= 0:
 		return
 	var samples := PackedVector2Array()
@@ -155,15 +155,15 @@ func _build_ai_grid() -> void:
 	]
 	var lanes := [-4.8, 4.8, -1.6, 1.6, -4.8, 1.6, -1.6]
 	for i in AI_COUNT:
-		var racer := StaticBody3D.new()
+		var racer := CharacterBody3D.new()
 		racer.name = "Racer_%02d" % (i + 1)
 		racer.collision_layer = 1
 		racer.collision_mask = 1
 		var collision := CollisionShape3D.new()
 		var hull := BoxShape3D.new()
-		hull.size = Vector3(2.15, 1.15, 4.8)
+		hull.size = Vector3(2.35, 1.45, 5.0)
 		collision.shape = hull
-		collision.position.y = 0.58
+		collision.position.y = 0.73
 		racer.add_child(collision)
 		_make_ai_car(racer, colors[i])
 		main.add_child(racer)
@@ -282,8 +282,23 @@ func _update_ai(delta: float) -> void:
 		racer["progress"] = progress
 		t = fposmod(GRID_T + progress, TAU)
 		racer["t"] = t
-		var node: StaticBody3D = racer["node"]
-		node.global_transform = main.track_xform(t, lane, 0.0)
+		var node: CharacterBody3D = racer["node"]
+		var next_xform := main.track_xform(t, lane, 0.0)
+		# Move along the road through the physics server so other racers and
+		# the player can physically block/deflect the opponent.
+		node.global_transform = Transform3D(next_xform.basis, node.global_position)
+		var desired_position: Vector3 = next_xform.origin
+		var displacement: Vector3 = desired_position - node.global_position
+		var collision: KinematicCollision3D = node.move_and_collide(displacement)
+		if collision == null:
+			progress += speed * delta / maxf(arc_rate, 1.0)
+		else:
+			var actual_t := _estimate_t_at_position(node.global_position)
+			progress += wrapf(actual_t - t, -PI, PI)
+		racer["progress"] = progress
+		racer["t"] = fposmod(GRID_T + progress, TAU)
+		# Preserve collision-resolved position; only update the facing basis.
+		node.global_transform = Transform3D(next_xform.basis, node.global_position)
 
 
 func _update_player_position() -> void:
@@ -302,7 +317,11 @@ func _update_player_position() -> void:
 
 
 func _estimate_player_t() -> float:
-	var car_pos: Vector2 = Vector2(main.car.global_position.x, main.car.global_position.z)
+	return _estimate_t_at_position(main.car.global_position)
+
+
+func _estimate_t_at_position(world_position: Vector3) -> float:
+	var car_pos: Vector2 = Vector2(world_position.x, world_position.z)
 	var best_t := GRID_T
 	var best_distance := INF
 	const SAMPLES := 96
@@ -544,7 +563,7 @@ func _build_settings_ui() -> void:
 	ui_layer.add_child(root)
 	var button := Button.new()
 	button.text = "⚙  SETTINGS"
-	button.position = Vector2(-430, 16)
+	button.position = Vector2(-166, 16)
 	button.size = Vector2(150, 54)
 	button.add_theme_font_size_override("font_size", 18)
 	var settings_button_style := StyleBoxFlat.new()
