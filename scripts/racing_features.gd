@@ -298,10 +298,13 @@ func _build_junction_roads() -> void:
 		var p4 := center + outward * 96.0 + tangent * 22.0
 		var route: Array[Vector3] = [center, p1, p2, p3, p4]
 		_add_road_ribbon(route, 12.0, Color(0.12, 0.12, 0.14), 0.07, 0.0)
-		_add_road_ribbon(route, 0.35, Color(0.92, 0.92, 0.88), 0.09, -5.65)
-		_add_road_ribbon(route, 0.35, Color(0.92, 0.92, 0.88), 0.09, 5.65)
+		_add_road_ribbon(route, 0.3, Color(0.92, 0.92, 0.88), 0.09, -5.65)
+		_add_road_ribbon(route, 0.3, Color(0.92, 0.92, 0.88), 0.09, 5.65)
+		_add_road_ribbon(route, 0.22, Color(0.95, 0.8, 0.1), 0.09, 0.0)
 		var spur: Array[Vector3] = [p2, p2 + tangent * 26.0]
 		_add_road_ribbon(spur, 10.0, Color(0.12, 0.12, 0.14), 0.075, 0.0)
+		_add_road_ribbon(spur, 0.3, Color(0.92, 0.92, 0.88), 0.09, -4.65)
+		_add_road_ribbon(spur, 0.3, Color(0.92, 0.92, 0.88), 0.09, 4.65)
 		branch_ends.append(p4)
 	var east_end: Vector3 = branch_ends[0]
 	var west_end: Vector3 = branch_ends[2]
