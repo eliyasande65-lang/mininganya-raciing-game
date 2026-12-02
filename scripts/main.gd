@@ -353,21 +353,30 @@ func _build_scenery() -> void:
 			continue
 		tree.name = "UploadedTree_%03d" % i
 		var bounds := _measure_vehicle_bounds(tree, Transform3D.IDENTITY)
-		if bounds.size.length() < 0.01 or bounds.size.y < 0.01:
+		if bounds.size.length() < 0.01:
 			tree.free()
 			continue
 
+		# Rotate Z-up/X-up exports into Godot Y-up, then ground from the
+		# rotated bounds so imported trees don't get culled as flat objects.
+		var up_rotation := Basis.IDENTITY
+		if bounds.size.z > bounds.size.y and bounds.size.z >= bounds.size.x:
+			up_rotation = Basis(Vector3.RIGHT, -PI * 0.5)
+		elif bounds.size.x > bounds.size.y and bounds.size.x >= bounds.size.z:
+			up_rotation = Basis(Vector3.FORWARD, PI * 0.5)
+		var oriented_bounds: AABB = bounds * Transform3D(up_rotation, Vector3.ZERO)
 		var target_height := _rng.randf_range(8.0, 12.0)
-		var tree_scale := target_height / maxf(bounds.size.y, 0.01)
+		var tree_scale := target_height / maxf(oriented_bounds.size.y, 0.01)
 		var yaw := _rng.randf_range(0.0, TAU)
-		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale)
-		var ground_anchor := Vector3(
-			bounds.position.x + bounds.size.x * 0.5,
-			bounds.position.y,
-			bounds.position.z + bounds.size.z * 0.5
+		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale) * up_rotation
+		var oriented_anchor := Vector3(
+			oriented_bounds.position.x + oriented_bounds.size.x * 0.5,
+			oriented_bounds.position.y,
+			oriented_bounds.position.z + oriented_bounds.size.z * 0.5
 		)
+		var source_anchor := up_rotation.inverse() * oriented_anchor
 		add_child(tree)
-		tree.transform = Transform3D(basis, p - basis * ground_anchor)
+		tree.transform = Transform3D(basis, p - basis * source_anchor)
 		if packed == animated_tree:
 			_start_tree_animation(tree)
 
