@@ -30,6 +30,11 @@ var _wheels: Array[VehicleWheel3D] = []
 var _prev_velocity := Vector3.ZERO
 var _smoke: CPUParticles3D
 var _paint := Color(0.05, 0.55, 0.35)
+var _engine_audio: AudioStreamPlayer
+var _audio_playback: AudioStreamGeneratorPlayback
+var _audio_phase := 0.0
+var _squeal_phase := 0.0
+var _audio_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -43,8 +48,63 @@ func _ready() -> void:
 	_build_body()
 	_build_wheels()
 	_build_smoke()
+	_build_audio()
 	body_entered.connect(_on_body_entered)
 	apply_upgrades()
+
+
+# ------------------------------------------------------------- audio system --
+# Procedural audio keeps the APK self-contained: no downloaded sound files.
+func _build_audio() -> void:
+	_audio_rng.randomize()
+	_engine_audio = AudioStreamPlayer.new()
+	_engine_audio.name = "EngineAndTireAudio"
+	_engine_audio.volume_db = 4.0
+	var generator := AudioStreamGenerator.new()
+	generator.mix_rate = 22050.0
+	generator.buffer_length = 0.18
+	_engine_audio.stream = generator
+	add_child(_engine_audio)
+	_engine_audio.play()
+	_audio_playback = _engine_audio.get_stream_playback() as AudioStreamGeneratorPlayback
+
+
+func _process(_delta: float) -> void:
+	if not is_instance_valid(_engine_audio):
+		return
+	if _audio_playback == null:
+		_audio_playback = _engine_audio.get_stream_playback() as AudioStreamGeneratorPlayback
+	if _audio_playback == null:
+		return
+
+	var frames := _audio_playback.get_frames_available()
+	if frames <= 0:
+		return
+	var buffer := PackedVector2Array()
+	buffer.resize(frames)
+
+	var speed := linear_velocity.length()
+	var rpm_pitch := 48.0 + clampf(speed, 0.0, 42.0) * 5.2 + _throttle * 125.0
+	rpm_pitch += absf(engine_force) / maxf(BASE_ENGINE_FORCE, 1.0) * 38.0
+	var phase_step := TAU * rpm_pitch / 22050.0
+	var engine_gain := 0.055 + _throttle * 0.13
+	var is_squealing := (brake_input > 0.22 or handbrake_input) and speed > 4.0
+	var squeal_gain := clampf((speed - 4.0) / 22.0, 0.0, 1.0) * (0.11 if is_squealing else 0.0)
+	var squeal_hz := 1050.0 + speed * 9.0 + brake_input * 420.0
+	var squeal_step := TAU * squeal_hz / 22050.0
+
+	for i in frames:
+		var engine_wave := sin(_audio_phase) + 0.38 * sin(_audio_phase * 2.0) + 0.16 * sin(_audio_phase * 3.0)
+		var engine_sample := engine_wave * engine_gain
+		var squeal_sample := 0.0
+		if squeal_gain > 0.0:
+			squeal_sample = (sin(_squeal_phase) + _audio_rng.randf_range(-0.18, 0.18)) * squeal_gain
+		var sample := clampf(engine_sample + squeal_sample, -0.85, 0.85)
+		buffer[i] = Vector2(sample, sample * 0.96)
+		_audio_phase = fposmod(_audio_phase + phase_step, TAU)
+		_squeal_phase = fposmod(_squeal_phase + squeal_step, TAU)
+
+	_audio_playback.push_buffer(buffer)
 
 
 # ---------------------------------------------------------------- building --
