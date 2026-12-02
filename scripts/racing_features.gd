@@ -26,7 +26,7 @@ var _player_last_t := GRID_T
 var _player_progress_initialized := false
 var _settings_backdrop: ColorRect
 var _volume := 0.95
-var _camera_distance := 7.5
+var _camera_distance := 8.5
 var _settings_panel: PanelContainer
 var _volume_slider: HSlider
 var _distance_slider: HSlider
