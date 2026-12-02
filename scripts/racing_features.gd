@@ -495,8 +495,8 @@ func _build_settings_ui() -> void:
 	_distance_label = Label.new()
 	vb.add_child(_distance_label)
 	_distance_slider = HSlider.new()
-	_distance_slider.min_value = 5.0
-	_distance_slider.max_value = 18.0
+	_distance_slider.min_value = 4.5
+	_distance_slider.max_value = 15.0
 	_distance_slider.step = 0.5
 	_distance_slider.value = _camera_distance
 	_distance_slider.value_changed.connect(_on_distance_changed)
