@@ -467,7 +467,7 @@ func _spawn_car() -> void:
 
 func _build_camera() -> void:
 	camera = Camera3D.new()
-	camera.fov = 45.0
+	camera.fov = 52.0
 	camera.far = 900.0
 	add_child(camera)
 	camera.current = true
@@ -517,7 +517,6 @@ func _update_camera(delta: float) -> void:
 		fwd = _cam_dir
 	fwd = fwd.normalized()
 	_cam_dir = _cam_dir.lerp(fwd, clampf(5.0 * delta, 0.0, 1.0)).normalized()
-	var speed_kmh: float = car.speed_kmh()
 	var dist := camera_follow_distance
 	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, 1.8, 0)
 	camera.global_position = camera.global_position.lerp(target_pos, clampf(5.5 * delta, 0.0, 1.0))
