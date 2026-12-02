@@ -240,7 +240,7 @@ func _build_road() -> void:
 	_ribbon(0.0, ROAD_W, Color(0.09, 0.09, 0.10), 0.025)
 	_build_imported_road_segments()
 	_ribbon(ROAD_W * 0.5 - 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.095)
-	_ribbon(-ROAD_W * 0.5 + 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.15)
+	_ribbon(-ROAD_W * 0.5 + 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.095)
 	_ribbon(0.0, 0.3, Color(0.95, 0.8, 0.1), 0.105, true)
 
 
