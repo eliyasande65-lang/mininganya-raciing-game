@@ -11,10 +11,13 @@ const ROAD_W := 16.0
 const SEGMENTS := 96
 const WALL_OFFSET := 15.0
 const PARKED_MODEL_PATHS := [
-	"res://assets/vehicles/opponentsrandomcars/suv-01.glb",
-	"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",
-	"res://assets/vehicles/opponentsrandomcars/box-truck-01.glb"
+	"res://assets/vehicles/user/1985_ferrari_288_gto.glb",
+	"res://assets/vehicles/user/2023_land_rover_range_rover_evoque.glb",
+	"res://assets/vehicles/user/2025_volkswagen_jetta_gli.glb"
 ]
+const ROAD_MODEL_PATH := "res://Texture/road/road__avenue__street.glb"
+const TREE_MODEL_PATH := "res://assets/trees/tree.glb"
+const TREE_ANIMATED_MODEL_PATH := "res://assets/trees/tree_animate.glb"
 
 const BASE_PRIZE := 15000     # KSh for finishing a lap
 const BONUS_PER_SECOND := 400 # KSh per second faster than PAR_TIME
@@ -31,7 +34,7 @@ var lap_time := 0.0
 var next_gate := 1                  # gates 1..3 are checkpoints, 0 is start/finish
 var last_safe_xform: Transform3D
 var _cam_dir := Vector3.FORWARD
-var camera_follow_distance := 4.4
+var camera_follow_distance := 8.5
 var _rng := RandomNumberGenerator.new()
 var _route_points: Array[Vector3] = []
 var _parked_model_index := 0
@@ -140,26 +143,26 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
+	env.ambient_light_energy = 1.05
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.7, 0.8, 0.9)
-	env.fog_density = 0.0012
+	env.fog_density = 0.0008
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50, -35, 0)
-	sun.light_size = 2.0
+	sun.light_size = 1.5
 	sun.light_energy = 1.2
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 48.0
+	sun.directional_shadow_max_distance = 64.0
 	sun.shadow_bias = 0.035
 	sun.shadow_normal_bias = 1.0
-	sun.shadow_blur = 2.0
-	sun.shadow_opacity = 0.72
+	sun.shadow_blur = 1.4
+	sun.shadow_opacity = 0.82
 	add_child(sun)
 
 
@@ -180,7 +183,12 @@ func _build_ground() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(2400, 2400)
 	mi.mesh = plane
-	mi.material_override = _mat(Color(0.22, 0.45, 0.2), 1.0)
+	var grass := StandardMaterial3D.new()
+	grass.albedo_texture = load("res://Texture/patchy-grass-and-dirt-2k.jpg") as Texture2D
+	grass.roughness = 1.0
+	grass.uv1_scale = Vector3(130.0, 130.0, 1.0)
+	grass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mi.material_override = grass
 	add_child(mi)
 
 
@@ -228,10 +236,56 @@ func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 
 
 func _build_road() -> void:
-	_ribbon(0.0, ROAD_W, Color(0.13, 0.13, 0.15), 0.06)                  # tarmac
-	_ribbon(ROAD_W * 0.5 - 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.08)      # outer edge line
-	_ribbon(-ROAD_W * 0.5 + 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.08)     # inner edge line
-	_ribbon(0.0, 0.3, Color(0.95, 0.8, 0.1), 0.09, true)                 # dashed centre line
+	# Keep the curved collision/track ribbon underneath, and tile the imported
+	# road GLB across it so its original asphalt markings/material are visible.
+	_ribbon(0.0, ROAD_W, Color(0.09, 0.09, 0.10), 0.025)
+	_build_imported_road_segments()
+	_ribbon(ROAD_W * 0.5 - 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.095)
+	_ribbon(-ROAD_W * 0.5 + 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.095)
+	_ribbon(0.0, 0.3, Color(0.95, 0.8, 0.1), 0.105, true)
+
+
+func _build_imported_road_segments() -> void:
+	var packed := load(ROAD_MODEL_PATH) as PackedScene
+	if packed == null:
+		push_warning("Road GLB failed to load: " + ROAD_MODEL_PATH)
+		return
+	var probe := packed.instantiate() as Node3D
+	if probe == null:
+		push_warning("Road GLB root is not Node3D")
+		return
+	var bounds := _measure_vehicle_bounds(probe, Transform3D.IDENTITY)
+	probe.free()
+	if bounds.size.length() < 0.01:
+		push_warning("Road GLB has no measurable mesh bounds")
+		return
+
+	# The source road is Z-up with its length on local Y. Rotate it flat,
+	# fit its width to our lane width, and fit each tile to the curved track.
+	var local_center := bounds.position + bounds.size * 0.5
+	var width_scale := ROAD_W / maxf(bounds.size.x, 0.01)
+	var thickness_scale := 0.08 / maxf(bounds.size.z, 0.01)
+	const ROAD_TILES := 72
+	for i in ROAD_TILES:
+		var t0 := TAU * float(i) / float(ROAD_TILES)
+		var t1 := TAU * float(i + 1) / float(ROAD_TILES)
+		var center := (track_pos(t0) + track_pos(t1)) * 0.5
+		var tangent := track_tangent((t0 + t1) * 0.5)
+		var segment_length := track_pos(t0).distance_to(track_pos(t1)) + 0.35
+		var length_scale := segment_length / maxf(bounds.size.y, 0.01)
+		var yaw := atan2(-tangent.x, -tangent.z)
+		var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -PI * 0.5)
+		basis = basis * Basis().scaled(Vector3(width_scale, length_scale, thickness_scale))
+		var road := packed.instantiate() as Node3D
+		if road == null:
+			continue
+		road.name = "ImportedRoadTile_%02d" % i
+		_set_geometry_shadow(road, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		add_child(road)
+		var road_center := center + Vector3(0, 0.04, 0)
+		road.transform = Transform3D(basis, road_center - basis * local_center)
+
+
 
 
 func _build_walls() -> void:
@@ -277,38 +331,44 @@ func _multimesh(mesh: Mesh, mat: Material, xforms: Array[Transform3D]) -> void:
 
 
 func _build_scenery() -> void:
-	var trunks: Array[Transform3D] = []
-	var crowns: Array[Transform3D] = []
-	for i in 160:
-		var t := _rng.randf() * TAU
-		var inside := _rng.randf() < 0.45
-		var off := -_rng.randf_range(30.0, 90.0) if inside else _rng.randf_range(28.0, 90.0)
-		var p := track_pos(t, off)
-		var s := _rng.randf_range(0.8, 1.6)
-		trunks.append(Transform3D(Basis().scaled(Vector3(s, s, s)), p + Vector3(0, 1.5 * s, 0)))
-		crowns.append(Transform3D(Basis().scaled(Vector3(s, s, s)), p + Vector3(0, 4.2 * s, 0)))
-	var trunk_mesh := CylinderMesh.new()
-	trunk_mesh.top_radius = 0.25
-	trunk_mesh.bottom_radius = 0.35
-	trunk_mesh.height = 3.0
-	var crown_mesh := SphereMesh.new()
-	crown_mesh.radius = 2.0
-	crown_mesh.height = 4.0
-	crown_mesh.radial_segments = 10
-	crown_mesh.rings = 5
-	# Use the uploaded bark/leaf maps on the offline procedural trees.
-	var bark := StandardMaterial3D.new()
-	bark.albedo_texture = load("res://Texture/Bark___0.jpg") as Texture2D
-	bark.albedo_color = Color(0.92, 0.86, 0.72)
-	bark.roughness = 0.96
-	bark.uv1_scale = Vector3(1.0, 2.5, 1.0)
-	var foliage := StandardMaterial3D.new()
-	foliage.albedo_texture = load("res://Texture/Oak_Leav.jpg") as Texture2D
-	foliage.albedo_color = Color(0.78, 0.92, 0.72)
-	foliage.roughness = 1.0
-	foliage.uv1_scale = Vector3(2.0, 2.0, 1.0)
-	_multimesh(trunk_mesh, bark, trunks)
-	_multimesh(crown_mesh, foliage, crowns)
+	# Prefer the tree asset uploaded in assets/trees. The animated GLB is a
+	# fallback in case the static import is unavailable on a build runner.
+	var packed := load(TREE_MODEL_PATH) as PackedScene
+	if packed == null:
+		packed = load(TREE_ANIMATED_MODEL_PATH) as PackedScene
+	if packed == null:
+		push_warning("Tree GLB failed to load: " + TREE_MODEL_PATH)
+		return
+
+	# Place trees at regular intervals beside the track so they are guaranteed
+	# to appear in the player's view instead of being scattered too far away.
+	const TREE_COUNT := 80
+	for i in TREE_COUNT:
+		var t := TAU * float(i) / float(TREE_COUNT) + _rng.randf_range(-0.018, 0.018)
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var offset := side * _rng.randf_range(ROAD_W * 0.5 + 9.0, ROAD_W * 0.5 + 38.0)
+		var p := track_pos(t, offset) + Vector3(0, 0.02, 0)
+		var tree := packed.instantiate() as Node3D
+		if tree == null:
+			continue
+		tree.name = "UploadedTree_%03d" % i
+		var bounds := _measure_vehicle_bounds(tree, Transform3D.IDENTITY)
+		if bounds.size.length() < 0.01:
+			tree.free()
+			continue
+
+		var target_height := _rng.randf_range(8.0, 12.5)
+		var tree_height := maxf(bounds.size.y, 0.01)
+		var tree_scale := target_height / tree_height
+		var yaw := _rng.randf_range(0.0, TAU)
+		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale)
+		var ground_anchor := Vector3(
+			bounds.position.x + bounds.size.x * 0.5,
+			bounds.position.y,
+			bounds.position.z + bounds.size.z * 0.5
+		)
+		add_child(tree)
+		tree.transform = Transform3D(basis, p - basis * ground_anchor)
 
 
 ## Crates and parked cars you can smash into (they are real physics objects).
@@ -380,6 +440,13 @@ func _make_parked_car(xf: Transform3D, _color: Color) -> void:
 		push_warning("Could not load parked vehicle model: " + model_path)
 	add_child(rb)
 	rb.global_transform = xf
+
+
+func _set_geometry_shadow(node: Node, setting: int) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = setting
+	for child in node.get_children():
+		_set_geometry_shadow(child, setting)
 
 
 func _measure_vehicle_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
@@ -467,7 +534,7 @@ func _spawn_car() -> void:
 
 func _build_camera() -> void:
 	camera = Camera3D.new()
-	camera.fov = 52.0
+	camera.fov = 54.0
 	camera.far = 900.0
 	add_child(camera)
 	camera.current = true
@@ -518,11 +585,11 @@ func _update_camera(delta: float) -> void:
 	fwd = fwd.normalized()
 	_cam_dir = _cam_dir.lerp(fwd, clampf(5.0 * delta, 0.0, 1.0)).normalized()
 	var dist := camera_follow_distance
-	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, 1.8, 0)
+	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, 2.6, 0)
 	camera.global_position = camera.global_position.lerp(target_pos, clampf(5.5 * delta, 0.0, 1.0))
-	camera.look_at(car.global_position + _cam_dir * 1.6 + Vector3(0, 0.8, 0), Vector3.UP)
+	camera.look_at(car.global_position + _cam_dir * 2.0 + Vector3(0, 1.0, 0), Vector3.UP)
 	# Keep FOV constant: zoom pumping caused the previous in/out camera shake.
-	camera.fov = 45.0
+	camera.fov = 54.0
 
 
 # ------------------------------------------------------------- race rules --
