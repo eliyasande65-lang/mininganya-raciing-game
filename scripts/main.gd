@@ -343,10 +343,10 @@ func _build_scenery() -> void:
 	for i in TREE_COUNT:
 		var t := TAU * float(i) / float(TREE_COUNT) + _rng.randf_range(-0.018, 0.018)
 		var side := -1.0 if i % 2 == 0 else 1.0
-		var offset := side * _rng.randf_range(ROAD_W * 0.5 + 9.0, ROAD_W * 0.5 + 38.0)
+		var offset := side * _rng.randf_range(ROAD_W * 0.5 + 7.0, ROAD_W * 0.5 + 22.0)
 		var p := track_pos(t, offset) + Vector3(0, 0.02, 0)
 		var packed := static_tree
-		if animated_tree != null and (i % 4 == 0 or static_tree == null):
+		if animated_tree != null and (i % 10 == 0 or static_tree == null):
 			packed = animated_tree
 		var tree := packed.instantiate() as Node3D
 		if tree == null:
