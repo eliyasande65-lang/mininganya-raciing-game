@@ -26,7 +26,7 @@ var _player_progress := 0.0
 var _player_last_t := GRID_T
 var _player_progress_initialized := false
 var _settings_backdrop: ColorRect
-var _volume := 0.72
+var _volume := 0.86
 var _camera_distance := 7.5
 var _settings_panel: PanelContainer
 var _volume_slider: HSlider
@@ -72,7 +72,7 @@ func _initialize_features() -> void:
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://race_settings.cfg") == OK:
-		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.72)), 0.0, 1.0)
+		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.86)), 0.0, 1.0)
 		var saved_distance := float(cfg.get_value("camera", "follow_distance", 4.4))
 		# Old versions stored 7.5–18 m, which would keep the new close camera far away.
 		if saved_distance > 6.5:
@@ -131,7 +131,7 @@ func _update_engine_audio(delta: float) -> void:
 	samples.resize(frames)
 	var start_frequency := _engine_frequency
 	var start_gain := _engine_gain
-	var end_gain := minf(0.24, _engine_level * 0.22)
+	var end_gain := minf(0.36, _engine_level * 0.36)
 	for i in frames:
 		var blend: float = float(i + 1) / float(frames)
 		var frequency := lerpf(start_frequency, target_frequency, blend)
@@ -493,8 +493,8 @@ func _add_top_triangle(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> v
 
 
 func _apply_grass_visual() -> void:
-	# Procedural detailed grass shading over the existing large terrain plane.
-	# It stays offline and avoids a stretched single-color ground.
+	# A layered, world-space grass material: broad natural patches, fine mottling,
+	# and antialiased blade strokes. All math is shader-side and remains offline.
 	var grass_shader := Shader.new()
 	grass_shader.code = """
 shader_type spatial;
@@ -518,22 +518,40 @@ void vertex() {
 }
 void fragment() {
 	vec2 p = world_position.xz;
-	float broad = noise2(p * 0.055);
-	float mid = noise2(p * 0.42);
-	float fine = noise2(p * 2.6);
-	vec3 grass = mix(vec3(0.075, 0.19, 0.045), vec3(0.24, 0.39, 0.085), broad);
-	grass = mix(grass, vec3(0.31, 0.43, 0.13), mid * 0.28);
-	grass *= 0.82 + fine * 0.34;
+	float patch = noise2(p * 0.045);
+	float clump = noise2(p * 0.28);
+	float micro = noise2(p * 2.8);
+	float fleck = noise2(p * 8.0);
 
-	vec2 cell = floor(p * 1.75);
-	vec2 local = fract(p * 1.75);
-	float rnd = hash21(cell);
-	float blade_x = 0.5 + (rnd - 0.5) * 0.34 + sin(rnd * 6.283) * (local.y - 0.5) * 0.16;
-	float blade = smoothstep(0.055, 0.0, abs(local.x - blade_x));
-	blade *= smoothstep(0.98, 0.15, local.y);
-	float blade_color = hash21(cell + 17.7);
-	vec3 blade_tint = mix(vec3(0.12, 0.28, 0.045), vec3(0.34, 0.49, 0.14), blade_color);
-	grass = mix(grass, blade_tint, blade * 0.7);
+	vec3 deep_grass = vec3(0.045, 0.115, 0.025);
+	vec3 fresh_grass = vec3(0.16, 0.30, 0.055);
+	vec3 sunlit_grass = vec3(0.31, 0.43, 0.105);
+	vec3 grass = mix(deep_grass, fresh_grass, smoothstep(0.18, 0.82, patch));
+	grass = mix(grass, sunlit_grass, smoothstep(0.56, 0.88, clump) * 0.34);
+	grass *= 0.76 + micro * 0.42;
+	grass = mix(grass, vec3(0.22, 0.25, 0.085), smoothstep(0.58, 0.86, fleck) * 0.12);
+
+	// Two tapered blade strokes per cell, with pixel-width antialiasing.
+	vec2 grid = p * 2.05;
+	vec2 cell = floor(grid);
+	vec2 local = fract(grid);
+	float seed = hash21(cell);
+	float center_a = 0.20 + hash21(cell + 4.3) * 0.56;
+	float center_b = 0.18 + hash21(cell + 9.7) * 0.62;
+	float bend_a = sin(seed * 6.283 + local.y * 3.0) * 0.045;
+	float bend_b = cos(seed * 5.7 + local.y * 2.6) * 0.04;
+	float width_a = mix(0.014, 0.045, hash21(cell + 1.7));
+	float width_b = mix(0.012, 0.038, hash21(cell + 8.2));
+	float aa = max(fwidth(local.x) * 1.35, 0.002);
+	float blade_a = 1.0 - smoothstep(width_a - aa, width_a + aa, abs(local.x - center_a - bend_a));
+	float blade_b = 1.0 - smoothstep(width_b - aa, width_b + aa, abs(local.x - center_b - bend_b));
+	float height_a = mix(0.60, 0.98, hash21(cell + 2.4));
+	float height_b = mix(0.48, 0.88, hash21(cell + 5.1));
+	blade_a *= smoothstep(0.14, 0.25, local.y) * (1.0 - smoothstep(height_a - 0.04, height_a, local.y));
+	blade_b *= smoothstep(0.18, 0.28, local.y) * (1.0 - smoothstep(height_b - 0.05, height_b, local.y));
+	float blades = max(blade_a, blade_b) * (0.22 + seed * 0.32);
+	vec3 blade_tint = mix(vec3(0.10, 0.23, 0.035), vec3(0.32, 0.46, 0.12), hash21(cell + 13.8));
+	grass = mix(grass, blade_tint, blades);
 
 	ALBEDO = grass;
 	ROUGHNESS = 1.0;
@@ -547,7 +565,6 @@ void fragment() {
 				material.shader = grass_shader
 				child.material_override = material
 				break
-
 
 func _build_settings_ui() -> void:
 	var ui_layer := CanvasLayer.new()
