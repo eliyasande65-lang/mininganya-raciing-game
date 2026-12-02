@@ -18,10 +18,6 @@ const PARKED_MODEL_PATHS := [
 	"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",
 	"res://assets/vehicles/opponentsrandomcars/box-truck-01.glb"
 ]
-const ROAD_MODEL_PATH := "res://Texture/road/road__avenue__street.glb"
-const TREE_MODEL_PATH := "res://assets/trees/tree.glb"
-const TREE_ANIMATED_MODEL_PATH := "res://assets/trees/tree_animate.glb"
-
 const BASE_PRIZE := 15000     # KSh for finishing a lap
 const BONUS_PER_SECOND := 400 # KSh per second faster than PAR_TIME
 const PAR_TIME := 90.0
@@ -37,7 +33,7 @@ var lap_time := 0.0
 var next_gate := 1                  # gates 1..3 are checkpoints, 0 is start/finish
 var last_safe_xform: Transform3D
 var _cam_dir := Vector3.FORWARD
-var camera_follow_distance := 8.5
+var camera_follow_distance := 10.5
 var _rng := RandomNumberGenerator.new()
 var _route_points: Array[Vector3] = []
 var _parked_model_index := 0
@@ -333,8 +329,12 @@ func _multimesh(mesh: Mesh, mat: Material, xforms: Array[Transform3D]) -> void:
 
 
 func _build_scenery() -> void:
-	var static_tree := load(TREE_MODEL_PATH) as PackedScene
-	var animated_tree := load(TREE_ANIMATED_MODEL_PATH) as PackedScene
+	var static_tree := ResourceLoader.load(TREE_MODEL_PATH) as PackedScene
+	# Accept the hyphenated uploaded filename too; this repo currently uses underscore.
+	var animated_path := "res://assets/trees/tree-animate.glb"
+	if not ResourceLoader.exists(animated_path):
+		animated_path = TREE_ANIMATED_MODEL_PATH
+	var animated_tree := ResourceLoader.load(animated_path) as PackedScene
 	if static_tree == null and animated_tree == null:
 		push_warning("Could not load uploaded trees from assets/trees")
 		return
@@ -360,9 +360,9 @@ func _build_scenery() -> void:
 		# Rotate Z-up/X-up exports into Godot Y-up, then ground from the
 		# rotated bounds so imported trees don't get culled as flat objects.
 		var up_rotation := Basis.IDENTITY
-		if bounds.size.z > bounds.size.y and bounds.size.z >= bounds.size.x:
+		if bounds.size.z > bounds.size.y * 1.35 and bounds.size.z >= bounds.size.x:
 			up_rotation = Basis(Vector3.RIGHT, -PI * 0.5)
-		elif bounds.size.x > bounds.size.y and bounds.size.x >= bounds.size.z:
+		elif bounds.size.x > bounds.size.y * 1.35 and bounds.size.x >= bounds.size.z:
 			up_rotation = Basis(Vector3.FORWARD, PI * 0.5)
 		var oriented_bounds: AABB = bounds * Transform3D(up_rotation, Vector3.ZERO)
 		var target_height := _rng.randf_range(8.0, 12.0)

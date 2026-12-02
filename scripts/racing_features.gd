@@ -19,6 +19,7 @@ var main
 var _engine_player: AudioStreamPlayer
 var _engine_playback: AudioStreamGeneratorPlayback
 var _phase := 0.0
+var _brake_phase := 0.0
 var _engine_level := 0.0
 var _engine_frequency := 55.0
 var _engine_gain := 0.0
@@ -27,7 +28,7 @@ var _player_last_t := GRID_T
 var _player_progress_initialized := false
 var _settings_backdrop: ColorRect
 var _volume := 0.85
-var _camera_distance := 8.5
+var _camera_distance := 10.5
 var _settings_panel: PanelContainer
 var _volume_slider: HSlider
 var _distance_slider: HSlider
@@ -73,11 +74,11 @@ func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://race_settings.cfg") == OK:
 		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.85)), 0.0, 1.0)
-		var saved_distance := float(cfg.get_value("camera", "follow_distance", 8.5))
+		var saved_distance := float(cfg.get_value("camera", "follow_distance", 10.5))
 		# Migrate the old close-up camera value to a wider, race-friendly frame.
-		if saved_distance < 6.5 or saved_distance > 12.0:
-			saved_distance = 8.5
-		_camera_distance = clampf(saved_distance, 6.5, 10.5)
+		if saved_distance < 9.0 or saved_distance > 12.5:
+			saved_distance = 10.5
+		_camera_distance = clampf(saved_distance, 8.5, 12.5)
 
 
 func _save_settings() -> void:
@@ -124,7 +125,9 @@ func _update_engine_audio(delta: float) -> void:
 	var target_frequency := 58.0 + speed_ratio * 92.0 + throttle * 42.0
 	_engine_player.volume_db = linear_to_db(maxf(_volume, 0.0001))
 	if _engine_playback == null:
-		return
+		_engine_playback = _engine_player.get_stream_playback() as AudioStreamGeneratorPlayback
+		if _engine_playback == null:
+			return
 	var frames := mini(_engine_playback.get_frames_available(), maxi(256, int(ENGINE_RATE * delta * 1.5)))
 	if frames <= 0:
 		return
@@ -200,8 +203,8 @@ func _make_ai_car(root: Node3D, color: Color) -> void:
 		model.scale = Vector3.ONE * 0.5
 		model.position.y = 0.1
 		return
-	var fit := minf(6.0 / maxf(bounds.size.z, 0.01), 2.55 / maxf(bounds.size.x, 0.01))
-	fit = minf(fit, 2.25 / maxf(bounds.size.y, 0.01))
+	var fit := minf(6.2 / maxf(bounds.size.z, 0.01), 2.6 / maxf(bounds.size.x, 0.01))
+	fit = minf(fit, 2.2 / maxf(bounds.size.y, 0.01))
 	model.scale = Vector3.ONE * fit
 	# AI cars sit at route height zero; align their lowest tyre to the road.
 	model.position.y = -bounds.position.y * fit
@@ -668,8 +671,8 @@ func _build_settings_ui() -> void:
 	_distance_label.add_theme_color_override("font_color", Color(0.86, 0.88, 0.94))
 	vb.add_child(_distance_label)
 	_distance_slider = HSlider.new()
-	_distance_slider.min_value = 3.4
-	_distance_slider.max_value = 6.5
+	_distance_slider.min_value = 8.5
+	_distance_slider.max_value = 12.5
 	_distance_slider.step = 0.5
 	_distance_slider.value = _camera_distance
 	_distance_slider.value_changed.connect(_on_distance_changed)
@@ -738,7 +741,7 @@ func _on_volume_changed(value: float) -> void:
 
 
 func _on_distance_changed(value: float) -> void:
-	_camera_distance = clampf(value, 6.5, 10.5)
+	_camera_distance = clampf(value, 8.5, 12.5)
 	main.camera_follow_distance = _camera_distance
 	_update_setting_labels()
 	_save_settings()

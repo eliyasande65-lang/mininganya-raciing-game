@@ -59,7 +59,7 @@ func _build_audio() -> void:
 	_audio_rng.randomize()
 	_engine_audio = AudioStreamPlayer.new()
 	_engine_audio.name = "EngineAndTireAudio"
-	_engine_audio.volume_db = 4.0
+	_engine_audio.volume_db = 8.0
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = 22050.0
 	generator.buffer_length = 0.18
@@ -87,9 +87,9 @@ func _process(_delta: float) -> void:
 	var rpm_pitch := 48.0 + clampf(speed, 0.0, 42.0) * 5.2 + _throttle * 125.0
 	rpm_pitch += absf(engine_force) / maxf(BASE_ENGINE_FORCE, 1.0) * 38.0
 	var phase_step := TAU * rpm_pitch / 22050.0
-	var engine_gain := 0.055 + _throttle * 0.13
+	var engine_gain := 0.12 + _throttle * 0.22
 	var is_squealing := (brake_input > 0.22 or handbrake_input) and speed > 4.0
-	var squeal_gain := clampf((speed - 4.0) / 22.0, 0.0, 1.0) * (0.11 if is_squealing else 0.0)
+	var squeal_gain := clampf((speed - 4.0) / 22.0, 0.0, 1.0) * (0.18 if is_squealing else 0.0)
 	var squeal_hz := 1050.0 + speed * 9.0 + brake_input * 420.0
 	var squeal_step := TAU * squeal_hz / 22050.0
 
@@ -99,7 +99,7 @@ func _process(_delta: float) -> void:
 		var squeal_sample := 0.0
 		if squeal_gain > 0.0:
 			squeal_sample = (sin(_squeal_phase) + _audio_rng.randf_range(-0.18, 0.18)) * squeal_gain
-		var sample := clampf(engine_sample + squeal_sample, -0.85, 0.85)
+		var sample := clampf(engine_sample + squeal_sample, -0.95, 0.95)
 		buffer[i] = Vector2(sample, sample * 0.96)
 		_audio_phase = fposmod(_audio_phase + phase_step, TAU)
 		_squeal_phase = fposmod(_squeal_phase + squeal_step, TAU)
