@@ -514,6 +514,7 @@ func _apply_grass_visual() -> void:
 func _build_settings_ui() -> void:
 	var ui_layer := CanvasLayer.new()
 	ui_layer.layer = 20
+	ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(ui_layer)
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -521,8 +522,12 @@ func _build_settings_ui() -> void:
 	ui_layer.add_child(root)
 	var button := Button.new()
 	button.text = "⚙  SETTINGS"
-	button.position = Vector2(-166, 16)
-	button.size = Vector2(150, 54)
+	button.anchor_left = 1.0
+	button.anchor_right = 1.0
+	button.offset_left = -166
+	button.offset_right = -16
+	button.offset_top = 16
+	button.offset_bottom = 70
 	button.add_theme_font_size_override("font_size", 18)
 	var settings_button_style := StyleBoxFlat.new()
 	settings_button_style.bg_color = Color(0.055, 0.065, 0.10, 0.92)
@@ -532,21 +537,20 @@ func _build_settings_ui() -> void:
 	button.add_theme_stylebox_override("normal", settings_button_style)
 	button.add_theme_stylebox_override("hover", settings_button_style)
 	button.add_theme_stylebox_override("pressed", settings_button_style)
-	button.anchor_left = 1.0
-	button.anchor_right = 1.0
 	button.add_theme_font_size_override("font_size", 20)
 	button.pressed.connect(_toggle_settings)
 	root.add_child(button)
 
 	_settings_panel = PanelContainer.new()
-	_settings_panel.anchor_left = 0.5
-	_settings_panel.anchor_right = 0.5
-	_settings_panel.anchor_top = 0.5
-	_settings_panel.anchor_bottom = 0.5
-	_settings_panel.offset_left = -300
-	_settings_panel.offset_right = 300
-	_settings_panel.offset_top = -260
-	_settings_panel.offset_bottom = 260
+	# Fill most of the screen on both portrait and landscape phones.
+	_settings_panel.anchor_left = 0.04
+	_settings_panel.anchor_right = 0.96
+	_settings_panel.anchor_top = 0.04
+	_settings_panel.anchor_bottom = 0.96
+	_settings_panel.offset_left = 0
+	_settings_panel.offset_right = 0
+	_settings_panel.offset_top = 0
+	_settings_panel.offset_bottom = 0
 	_settings_panel.visible = false
 	_settings_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	var panel_style := StyleBoxFlat.new()
@@ -569,12 +573,17 @@ func _build_settings_ui() -> void:
 	_settings_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(_settings_backdrop)
 	_settings_panel.move_to_front()
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_settings_panel.add_child(scroll)
 	var margins := MarginContainer.new()
+	margins.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margins.add_theme_constant_override("margin_left", 12)
 	margins.add_theme_constant_override("margin_right", 12)
 	margins.add_theme_constant_override("margin_top", 8)
 	margins.add_theme_constant_override("margin_bottom", 8)
-	_settings_panel.add_child(margins)
+	scroll.add_child(margins)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 12)
 	margins.add_child(vb)
