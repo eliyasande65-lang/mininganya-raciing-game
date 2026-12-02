@@ -272,7 +272,7 @@ func _build_junction_roads() -> void:
 	# Connect two outer branch ends to form a larger route network.
 	var east_end := main.track_pos(0.0) + Vector3(1, 0, 0) * 96.0 + Vector3(0, 0, 1) * 22.0
 	var west_end := main.track_pos(PI) + Vector3(-1, 0, 0) * 96.0 + Vector3(0, 0, -1) * 22.0
-	var connector: Array[Vector3] = [east_end, Vector3(300, 0, 230), Vector3(0, 0, 270), Vector3(-300, 0, 230), west_end]
+	var connector: Array[Vector3] = [east_end, Vector3(300, 0, 230), Vector3(0, 0, 242), Vector3(-22, 0, 268), Vector3(-300, 0, 230), west_end]
 	_add_road_ribbon(connector, 12.0, Color(0.12, 0.12, 0.14), 0.07, 0.0)
 
 
