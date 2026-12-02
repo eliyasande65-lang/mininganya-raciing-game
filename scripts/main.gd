@@ -1,0 +1,501 @@
+extends Node3D
+## Builds the whole world in code: track, scenery, car, camera, race logic.
+## Race: drive through the glowing gates in order. Finish a lap to win KSh.
+
+const CarScript := preload("res://scripts/car.gd")
+const HudScript := preload("res://scripts/hud.gd")
+
+const TRACK_A := 260.0        # half-width of the oval track (metres)
+const TRACK_B := 200.0        # half-depth of the oval
+const ROAD_W := 16.0
+const SEGMENTS := 96
+const WALL_OFFSET := 15.0
+
+const BASE_PRIZE := 15000     # KSh for finishing a lap
+const BONUS_PER_SECOND := 400 # KSh per second faster than PAR_TIME
+const PAR_TIME := 90.0
+
+var car
+var hud
+var camera: Camera3D
+var gates: Array[Area3D] = []
+var gate_mats: Array[StandardMaterial3D] = []
+
+var lap_running := false
+var lap_time := 0.0
+var next_gate := 1                  # gates 1..3 are checkpoints, 0 is start/finish
+var last_safe_xform: Transform3D
+var _cam_dir := Vector3.FORWARD
+var _shake := 0.0
+var _rng := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	_rng.seed = 2026
+	_build_environment()
+	_build_ground()
+	_build_road()
+	_build_walls()
+	_build_scenery()
+	_build_obstacles()
+	_build_gates()
+	_spawn_car()
+	_build_camera()
+	_build_hud()
+	GameData.garage_changed.connect(_on_garage_changed)
+	hud.show_message("MINI NGANYA\nDrive through the glowing gates! Finish a lap to earn KSh", 5.0)
+
+
+# ------------------------------------------------------------ track maths --
+func track_pos(t: float, off: float = 0.0) -> Vector3:
+	return Vector3((TRACK_A + off) * cos(t), 0.0, (TRACK_B + off) * sin(t))
+
+
+func track_tangent(t: float) -> Vector3:
+	return Vector3(-TRACK_A * sin(t), 0.0, TRACK_B * cos(t)).normalized()
+
+
+## A transform that sits on the track with its +Z (car forward) along the road.
+func track_xform(t: float, off: float = 0.0, y: float = 0.0) -> Transform3D:
+	var p := track_pos(t, off) + Vector3(0, y, 0)
+	return Transform3D(Basis.looking_at(-track_tangent(t), Vector3.UP), p)
+
+
+# ---------------------------------------------------------- world building --
+func _mat(color: Color, rough: float = 0.9, metal: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.metallic = metal
+	return m
+
+
+func _build_environment() -> void:
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.25, 0.45, 0.8)
+	sky_mat.sky_horizon_color = Color(0.7, 0.8, 0.9)
+	sky_mat.ground_horizon_color = Color(0.7, 0.8, 0.9)
+	sky_mat.ground_bottom_color = Color(0.35, 0.45, 0.35)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.9
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.7, 0.8, 0.9)
+	env.fog_density = 0.0012
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50, -35, 0)
+	sun.light_energy = 1.2
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 90.0
+	add_child(sun)
+
+
+func _build_ground() -> void:
+	var body := StaticBody3D.new()
+	var pm := PhysicsMaterial.new()
+	pm.friction = 1.0
+	body.physics_material_override = pm
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(2400, 2, 2400)
+	cs.shape = shape
+	cs.position = Vector3(0, -1, 0)
+	body.add_child(cs)
+	add_child(body)
+
+	var mi := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(2400, 2400)
+	mi.mesh = plane
+	mi.material_override = _mat(Color(0.22, 0.45, 0.2), 1.0)
+	add_child(mi)
+
+
+## One smooth ribbon of triangles that follows the oval. [offset] moves it
+## sideways, [width] is how wide it is. One mesh = one draw call (fast on phones).
+func _ribbon(offset: float, width: float, color: Color, y: float, dashed: bool = false) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half := width * 0.5
+	for i in SEGMENTS:
+		if dashed and i % 2 == 1:
+			continue
+		var t0 := TAU * float(i) / SEGMENTS
+		var t1 := TAU * float(i + 1) / SEGMENTS
+		var c0 := track_pos(t0, offset)
+		var c1 := track_pos(t1, offset)
+		var n0 := track_tangent(t0).cross(Vector3.UP) * half
+		var n1 := track_tangent(t1).cross(Vector3.UP) * half
+		var a := c0 + n0 + Vector3(0, y, 0)
+		var b := c0 - n0 + Vector3(0, y, 0)
+		var c := c1 + n1 + Vector3(0, y, 0)
+		var d := c1 - n1 + Vector3(0, y, 0)
+		_tri(st, a, b, c)
+		_tri(st, b, d, c)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _mat(color, 0.85)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	# Godot draws the side whose vertices go clockwise. Make sure that's the top.
+	var n := (b - a).cross(c - a)
+	if n.y > 0.0:
+		var tmp := b
+		b = c
+		c = tmp
+	st.set_normal(Vector3.UP)
+	st.add_vertex(a)
+	st.set_normal(Vector3.UP)
+	st.add_vertex(b)
+	st.set_normal(Vector3.UP)
+	st.add_vertex(c)
+
+
+func _build_road() -> void:
+	_ribbon(0.0, ROAD_W, Color(0.13, 0.13, 0.15), 0.06)                  # tarmac
+	_ribbon(ROAD_W * 0.5 - 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.08)      # outer edge line
+	_ribbon(-ROAD_W * 0.5 + 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.08)     # inner edge line
+	_ribbon(0.0, 0.3, Color(0.95, 0.8, 0.1), 0.09, true)                 # dashed centre line
+
+
+func _build_walls() -> void:
+	var body := StaticBody3D.new()
+	add_child(body)
+	var wall_mat_a := _mat(Color(0.85, 0.1, 0.1))
+	var wall_mat_b := _mat(Color(0.95, 0.95, 0.95))
+	for i in SEGMENTS:
+		var t0 := TAU * float(i) / SEGMENTS
+		var t1 := TAU * float(i + 1) / SEGMENTS
+		var p0 := track_pos(t0, WALL_OFFSET)
+		var p1 := track_pos(t1, WALL_OFFSET)
+		var mid := (p0 + p1) * 0.5
+		var len := p0.distance_to(p1) + 0.6
+		var xf := Transform3D(Basis.looking_at(p1 - p0, Vector3.UP), mid + Vector3(0, 0.7, 0))
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = Vector3(1.0, 1.4, len)
+		cs.shape = sh
+		cs.transform = xf
+		body.add_child(cs)
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(1.0, 1.4, len)
+		mi.mesh = bm
+		mi.material_override = wall_mat_a if i % 2 == 0 else wall_mat_b
+		mi.transform = xf
+		add_child(mi)
+
+
+func _multimesh(mesh: Mesh, mat: Material, xforms: Array[Transform3D]) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+	var inst := MultiMeshInstance3D.new()
+	inst.multimesh = mm
+	inst.material_override = mat
+	add_child(inst)
+
+
+func _build_scenery() -> void:
+	var trunks: Array[Transform3D] = []
+	var crowns: Array[Transform3D] = []
+	for i in 160:
+		var t := _rng.randf() * TAU
+		var inside := _rng.randf() < 0.45
+		var off := -_rng.randf_range(30.0, 90.0) if inside else _rng.randf_range(28.0, 90.0)
+		var p := track_pos(t, off)
+		var s := _rng.randf_range(0.8, 1.6)
+		trunks.append(Transform3D(Basis().scaled(Vector3(s, s, s)), p + Vector3(0, 1.5 * s, 0)))
+		crowns.append(Transform3D(Basis().scaled(Vector3(s, s, s)), p + Vector3(0, 4.2 * s, 0)))
+	var trunk_mesh := CylinderMesh.new()
+	trunk_mesh.top_radius = 0.25
+	trunk_mesh.bottom_radius = 0.35
+	trunk_mesh.height = 3.0
+	var crown_mesh := SphereMesh.new()
+	crown_mesh.radius = 2.0
+	crown_mesh.height = 4.0
+	crown_mesh.radial_segments = 10
+	crown_mesh.rings = 5
+	_multimesh(trunk_mesh, _mat(Color(0.35, 0.22, 0.12)), trunks)
+	_multimesh(crown_mesh, _mat(Color(0.1, 0.4, 0.15)), crowns)
+
+
+## Crates and parked cars you can smash into (they are real physics objects).
+func _build_obstacles() -> void:
+	var crate_mat := _mat(Color(0.6, 0.4, 0.2))
+	var stack_ts := [0.35, 0.8, 1.3, 1.9, 2.4, 2.9, 3.5, 4.0, 4.6, 5.2, 5.7, 6.1]
+	for k in stack_ts.size():
+		var t: float = stack_ts[k]
+		var side := 1.0 if k % 2 == 0 else -1.0
+		var base := track_xform(t, side * 10.5, 0.0)
+		for level in 3:
+			for j in (3 - level):
+				var local := Vector3((j - (2 - level) * 0.5) * 1.05, 0.5 + level * 1.02, 0)
+				_make_crate(base.origin + base.basis * local, base.basis, crate_mat)
+
+	var colors := [Color(0.9, 0.9, 0.9), Color(0.7, 0.1, 0.1), Color(0.1, 0.25, 0.7),
+		Color(0.9, 0.7, 0.1), Color(0.2, 0.2, 0.2), Color(0.1, 0.5, 0.3)]
+	var car_ts := [0.7, 1.7, 2.7, 3.7, 4.9, 5.9]
+	for k in car_ts.size():
+		var side := -1.0 if k % 2 == 0 else 1.0
+		var xf := track_xform(car_ts[k], side * 5.5, 0.9)
+		_make_parked_car(xf, colors[k])
+
+
+func _make_crate(pos: Vector3, basis: Basis, mat: Material) -> void:
+	var rb := RigidBody3D.new()
+	rb.mass = 25.0
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(1, 1, 1)
+	cs.shape = sh
+	rb.add_child(cs)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1, 1, 1)
+	mi.mesh = bm
+	mi.material_override = mat
+	rb.add_child(mi)
+	add_child(rb)
+	rb.global_transform = Transform3D(basis, pos)
+
+
+func _make_parked_car(xf: Transform3D, color: Color) -> void:
+	var rb := RigidBody3D.new()
+	rb.mass = 700.0
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(1.8, 1.0, 4.2)
+	cs.shape = sh
+	rb.add_child(cs)
+	var body := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.8, 0.6, 4.2)
+	body.mesh = bm
+	body.material_override = _mat(color, 0.3, 0.5)
+	body.position = Vector3(0, -0.15, 0)
+	rb.add_child(body)
+	var cabin := MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(1.5, 0.5, 2.0)
+	cabin.mesh = cm
+	cabin.material_override = _mat(Color(0.08, 0.1, 0.15), 0.1, 0.8)
+	cabin.position = Vector3(0, 0.4, -0.3)
+	rb.add_child(cabin)
+	add_child(rb)
+	rb.global_transform = xf
+
+
+func _build_gates() -> void:
+	var gate_ts := [PI * 0.5, PI, PI * 1.5, TAU]
+	for i in gate_ts.size():
+		var xf := track_xform(gate_ts[i])
+		var holder := Node3D.new()
+		holder.transform = xf
+		add_child(holder)
+
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.1, 1.0, 0.4)
+		mat.emission_enabled = true
+		mat.emission = Color(0.1, 1.0, 0.4)
+		mat.emission_energy_multiplier = 1.5
+		if i == 0:
+			mat.albedo_color = Color(1, 1, 1)
+			mat.emission = Color(1, 1, 1)
+		gate_mats.append(mat)
+
+		var half := ROAD_W * 0.5 + 1.0
+		for side in [-1.0, 1.0]:
+			var post := MeshInstance3D.new()
+			var pmesh := BoxMesh.new()
+			pmesh.size = Vector3(0.7, 6.0, 0.7)
+			post.mesh = pmesh
+			post.material_override = mat
+			post.position = Vector3(side * half, 3.0, 0)
+			holder.add_child(post)
+		var bar := MeshInstance3D.new()
+		var bmesh := BoxMesh.new()
+		bmesh.size = Vector3(half * 2.0, 0.7, 0.7)
+		bar.mesh = bmesh
+		bar.material_override = mat
+		bar.position = Vector3(0, 6.0, 0)
+		holder.add_child(bar)
+
+		var area := Area3D.new()
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = Vector3(ROAD_W + 4.0, 8.0, 2.0)
+		cs.shape = sh
+		cs.position = Vector3(0, 4.0, 0)
+		area.add_child(cs)
+		holder.add_child(area)
+		area.body_entered.connect(_on_gate_entered.bind(i))
+		gates.append(area)
+	_update_gate_colors()
+
+
+func _update_gate_colors() -> void:
+	for i in gate_mats.size():
+		var target := (not lap_running and i == 0) or (lap_running and i == next_gate % 4)
+		var c := Color(1.0, 0.85, 0.1) if target else Color(0.1, 0.9, 0.4)
+		if i == 0 and not target:
+			c = Color(1, 1, 1)
+		gate_mats[i].albedo_color = c
+		gate_mats[i].emission = c
+		gate_mats[i].emission_energy_multiplier = 3.0 if target else 1.0
+
+
+func _spawn_car() -> void:
+	car = CarScript.new()
+	add_child(car)
+	last_safe_xform = track_xform(PI * 0.5 - 0.05, 0.0, 1.0)
+	car.global_transform = last_safe_xform
+	car.damaged.connect(_on_car_damaged)
+
+
+func _build_camera() -> void:
+	camera = Camera3D.new()
+	camera.fov = 72.0
+	camera.far = 900.0
+	add_child(camera)
+	camera.current = true
+	_cam_dir = car.global_transform.basis.z
+	_update_camera(1.0)
+
+
+func _build_hud() -> void:
+	hud = HudScript.new()
+	add_child(hud)
+	hud.garage_toggled.connect(_on_garage_toggled)
+	hud.reset_pressed.connect(reset_car)
+	hud.repair_pressed.connect(_on_repair)
+
+
+# --------------------------------------------------------------- game loop --
+func _physics_process(delta: float) -> void:
+	# keyboard (PC) + touch (phone) controls
+	var steer: float = Input.get_axis("steer_left", "steer_right") + hud.steer
+	var gas: float = maxf(Input.get_action_strength("accelerate"), hud.gas)
+	var brk: float = maxf(Input.get_action_strength("brake"), hud.brake)
+	car.steer_input = clampf(steer, -1.0, 1.0)
+	car.throttle_input = gas
+	car.brake_input = brk
+	car.handbrake_input = Input.is_action_pressed("handbrake")
+	if Input.is_action_just_pressed("reset_car"):
+		reset_car()
+
+	# flip detection helper: if the car is upside down and stopped, auto-hint
+	if car.global_transform.basis.y.y < 0.2 and car.linear_velocity.length() < 2.0:
+		hud.show_message("Upside down? Tap RESET (or press R)", 1.0)
+
+	if lap_running:
+		lap_time += delta
+
+	_update_camera(delta)
+	hud.set_speed(car.speed_kmh())
+	hud.set_damage(car.damage)
+	hud.set_money(GameData.money)
+	hud.set_lap(lap_time if lap_running else 0.0, lap_running)
+
+
+func _update_camera(delta: float) -> void:
+	var fwd: Vector3 = car.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		fwd = _cam_dir
+	fwd = fwd.normalized()
+	_cam_dir = _cam_dir.lerp(fwd, clampf(5.0 * delta, 0.0, 1.0)).normalized()
+	var speed_kmh: float = car.speed_kmh()
+	var dist := 7.5 + clampf(speed_kmh / 200.0, 0.0, 1.0) * 2.5
+	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, 3.0, 0)
+	camera.global_position = camera.global_position.lerp(target_pos, clampf(8.0 * delta, 0.0, 1.0))
+	if _shake > 0.0:
+		camera.global_position += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.4
+		_shake = maxf(0.0, _shake - delta * 2.5)
+	camera.look_at(car.global_position + _cam_dir * 4.0 + Vector3(0, 1.0, 0), Vector3.UP)
+	camera.fov = lerpf(camera.fov, 70.0 + clampf(speed_kmh / 250.0, 0.0, 1.0) * 14.0, clampf(3.0 * delta, 0.0, 1.0))
+
+
+# ------------------------------------------------------------- race rules --
+func _on_gate_entered(body: Node, index: int) -> void:
+	if body != car:
+		return
+	if index == 0:
+		if lap_running and next_gate == 4:
+			_finish_lap()
+		elif not lap_running:
+			hud.show_message("GO!  Hit the gates in order", 2.5)
+		if not lap_running or next_gate == 4:
+			lap_running = true
+			lap_time = 0.0
+			next_gate = 1
+			last_safe_xform = track_xform(PI * 0.5, 0.0, 1.0)
+	elif lap_running and index == next_gate:
+		next_gate += 1
+		last_safe_xform = track_xform([0.0, PI, PI * 1.5, TAU][index], 0.0, 1.0)
+		hud.show_message("Checkpoint %d / 3" % index, 1.5)
+	# gate 3 (index 3) is at TAU; after it the next target is the start line again
+	if next_gate == 4:
+		hud.show_message("Final stretch - cross the white line!", 2.0)
+	_update_gate_colors()
+
+
+func _finish_lap() -> void:
+	var bonus := int(maxf(0.0, PAR_TIME - lap_time) * BONUS_PER_SECOND)
+	var prize := BASE_PRIZE + bonus
+	GameData.add_money(prize)
+	var mins := int(lap_time) / 60
+	var secs := fmod(lap_time, 60.0)
+	hud.show_message("LAP COMPLETE  %d:%05.2f\nYou won %s" % [mins, secs, GameData.format_ksh(prize)], 5.0)
+
+
+func reset_car() -> void:
+	var xf := last_safe_xform
+	PhysicsServer3D.body_set_state(car.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, xf)
+	PhysicsServer3D.body_set_state(car.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, Vector3.ZERO)
+	PhysicsServer3D.body_set_state(car.get_rid(), PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY, Vector3.ZERO)
+	car.steering = 0.0
+	_cam_dir = xf.basis.z
+
+
+# ------------------------------------------------------------ UI callbacks --
+func _on_car_damaged(total: float) -> void:
+	_shake = clampf(_shake + 0.6, 0.0, 1.2)
+	if total >= 100.0:
+		hud.show_message("Car wrecked! Open the GARAGE to repair", 3.0)
+
+
+func _on_garage_toggled(is_open: bool) -> void:
+	get_tree().paused = is_open
+
+
+func _on_garage_changed() -> void:
+	car.apply_upgrades()
+
+
+func _on_repair() -> void:
+	var cost: int = car.repair_cost()
+	if cost <= 0:
+		hud.show_message("No damage to repair", 1.5)
+	elif GameData.spend_money(cost):
+		car.repair()
+		hud.show_message("Repaired for %s" % GameData.format_ksh(cost), 2.0)
+	else:
+		hud.show_message("Not enough KSh to repair", 2.0)
+	hud.refresh_garage()
