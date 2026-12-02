@@ -5,6 +5,7 @@ extends Node
 const ENGINE_RATE := 22050
 const TRACK_A := 260.0
 const TRACK_B := 200.0
+const ROAD_W := 16.0
 const AI_COUNT := 7
 const OPPONENT_MODEL_PATHS := [
 	"res://assets/vehicles/opponentsrandomcars/suv-01.glb",
@@ -636,10 +637,13 @@ func _build_settings_ui() -> void:
 			selected_index = option_index
 	_track_option.select(selected_index)
 	_track_option.item_selected.connect(_on_track_selected)
+	_style_settings_button(_track_option)
 	vb.add_child(_track_option)
 	var garage_button := Button.new()
 	garage_button.text = "OPEN GARAGE / CAR DEALER"
 	garage_button.custom_minimum_size.y = 48
+	garage_button.add_theme_font_size_override("font_size", 17)
+	_style_settings_button(garage_button)
 	garage_button.pressed.connect(_open_garage_from_settings)
 	vb.add_child(garage_button)
 	_volume_label = Label.new()
@@ -668,9 +672,34 @@ func _build_settings_ui() -> void:
 	close.text = "SAVE & CLOSE"
 	close.custom_minimum_size.y = 52
 	close.add_theme_font_size_override("font_size", 19)
+	_style_settings_button(close)
 	close.pressed.connect(_toggle_settings)
 	vb.add_child(close)
 	_update_setting_labels()
+
+
+func _style_settings_button(button: Button) -> void:
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.09, 0.11, 0.17, 0.98)
+	normal.border_color = Color(0.55, 0.62, 0.72, 0.82)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(12)
+	normal.content_margin_left = 14
+	normal.content_margin_right = 14
+	normal.content_margin_top = 8
+	normal.content_margin_bottom = 8
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.16, 0.19, 0.27, 1.0)
+	hover.border_color = Color(0.95, 0.78, 0.28, 1.0)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.22, 0.20, 0.13, 1.0)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("disabled", normal)
+	button.add_theme_color_override("font_color", Color(0.95, 0.96, 1.0))
+	button.add_theme_color_override("font_hover_color", Color(1.0, 0.88, 0.38))
+	button.focus_mode = Control.FOCUS_NONE
 
 
 func _open_garage_from_settings() -> void:
