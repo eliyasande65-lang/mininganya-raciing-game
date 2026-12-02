@@ -296,8 +296,19 @@ func _build_scenery() -> void:
 	crown_mesh.height = 4.0
 	crown_mesh.radial_segments = 10
 	crown_mesh.rings = 5
-	_multimesh(trunk_mesh, _mat(Color(0.35, 0.22, 0.12)), trunks)
-	_multimesh(crown_mesh, _mat(Color(0.1, 0.4, 0.15)), crowns)
+	# Use the uploaded bark/leaf maps on the offline procedural trees.
+	var bark := StandardMaterial3D.new()
+	bark.albedo_texture = load("res://Texture/Bark___0.jpg") as Texture2D
+	bark.albedo_color = Color(0.92, 0.86, 0.72)
+	bark.roughness = 0.96
+	bark.uv1_scale = Vector3(1.0, 2.5, 1.0)
+	var foliage := StandardMaterial3D.new()
+	foliage.albedo_texture = load("res://Texture/Oak_Leav.jpg") as Texture2D
+	foliage.albedo_color = Color(0.78, 0.92, 0.72)
+	foliage.roughness = 1.0
+	foliage.uv1_scale = Vector3(2.0, 2.0, 1.0)
+	_multimesh(trunk_mesh, bark, trunks)
+	_multimesh(crown_mesh, foliage, crowns)
 
 
 ## Crates and parked cars you can smash into (they are real physics objects).
