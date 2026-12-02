@@ -7,12 +7,8 @@ const TRACK_A := 260.0
 const TRACK_B := 200.0
 const ROAD_W := 16.0
 const AI_COUNT := 7
-const OPPONENT_MODEL_PATHS := [
-	"res://assets/vehicles/opponentsrandomcars/suv-01.glb",
-	"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",
-	"res://assets/vehicles/opponentsrandomcars/box-truck-01.glb",
-	"res://assets/vehicles/police-car-01.glb",
-]
+# AI uses the same selected vehicle model as the player so every racer
+# shares identical visual dimensions and the race feels fair.
 const GRID_T := PI * 0.5 - 0.05
 
 var main
@@ -38,7 +34,6 @@ var _distance_label: Label
 var _race_state := 0 # 0 waiting for grid, 1 countdown, 2 race running
 var _countdown := 3.0
 var _ai: Array[Dictionary] = []
-var _ai_model_counter := 0
 var _race_message_time := 0.0
 
 
@@ -185,8 +180,10 @@ func _build_ai_grid() -> void:
 
 
 func _make_ai_car(root: Node3D, color: Color) -> void:
-	var model_path: String = OPPONENT_MODEL_PATHS[_ai_model_counter % OPPONENT_MODEL_PATHS.size()]
-	_ai_model_counter += 1
+	# Use the player's selected car for every opponent. This guarantees that
+	# model differences cannot make some AI racers look miniature or oversized.
+	var car_info: Dictionary = GameData.car_info(GameData.selected_car)
+	var model_path := str(car_info.get("path", ""))
 	var packed := ResourceLoader.load(model_path) as PackedScene
 	if packed == null:
 		push_warning("Could not load AI vehicle model: " + model_path)
@@ -203,12 +200,11 @@ func _make_ai_car(root: Node3D, color: Color) -> void:
 		model.scale = Vector3.ONE * 0.5
 		model.position.y = 0.1
 		return
-	var fit := minf(6.2 / maxf(bounds.size.z, 0.01), 2.6 / maxf(bounds.size.x, 0.01))
-	fit = minf(fit, 2.2 / maxf(bounds.size.y, 0.01))
+	# Match scripts/car.gd exactly: all racers have the same target envelope.
+	var fit := minf(5.2 / maxf(bounds.size.z, 0.01), 2.3 / maxf(bounds.size.x, 0.01))
+	fit = minf(fit, 2.05 / maxf(bounds.size.y, 0.01))
 	model.scale = Vector3.ONE * fit
-	# AI cars sit at route height zero; align their lowest tyre to the road.
-	model.position.y = -bounds.position.y * fit
-
+	model.position.y = -bounds.position.y * fit - 0.58
 
 func _tint_model_paint(node: Node, color: Color) -> void:
 	if node is MeshInstance3D and node.mesh != null:
