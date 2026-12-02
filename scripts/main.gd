@@ -10,7 +10,12 @@ const TRACK_B := 200.0        # half-depth of the oval
 const ROAD_W := 16.0
 const SEGMENTS := 96
 const WALL_OFFSET := 15.0
-const PARKED_MODEL_PATHS := [\n\t"res://assets/vehicles/opponentsrandomcars/suv-01.glb",\n\t"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",\n\t"res://assets/vehicles/opponentsrandomcars/box-truck-01.glb"\n]\n
+const PARKED_MODEL_PATHS := [
+	"res://assets/vehicles/opponentsrandomcars/suv-01.glb",
+	"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",
+	"res://assets/vehicles/opponentsrandomcars/box-truck-01.glb"
+]
+
 const BASE_PRIZE := 15000     # KSh for finishing a lap
 const BONUS_PER_SECOND := 400 # KSh per second faster than PAR_TIME
 const PAR_TIME := 90.0
