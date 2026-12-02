@@ -28,10 +28,12 @@ var last_safe_xform: Transform3D
 var _cam_dir := Vector3.FORWARD
 var _shake := 0.0
 var _rng := RandomNumberGenerator.new()
+var _route_points: Array[Vector3] = []
 
 
 func _ready() -> void:
 	_rng.seed = 2026
+	_route_points = _make_route_points()
 	_build_environment()
 	_build_ground()
 	_build_road()
@@ -47,12 +49,62 @@ func _ready() -> void:
 
 
 # ------------------------------------------------------------ track maths --
+func _make_route_points() -> Array[Vector3]:
+	var points: Array[Vector3] = []
+	match GameData.track_name:
+		"mountain":
+			points = [
+				Vector3(-220, 0, -130), Vector3(-165, 0, -190), Vector3(-35, 0, -155),
+				Vector3(70, 0, -205), Vector3(190, 0, -155), Vector3(235, 0, -45),
+				Vector3(145, 0, 15), Vector3(220, 0, 135), Vector3(90, 0, 195),
+				Vector3(-60, 0, 145), Vector3(-205, 0, 175), Vector3(-240, 0, 35)
+			]
+		"city":
+			points = [
+				Vector3(-230, 0, -160), Vector3(-85, 0, -160), Vector3(-25, 0, -85),
+				Vector3(105, 0, -160), Vector3(220, 0, -125), Vector3(220, 0, 80),
+				Vector3(130, 0, 155), Vector3(0, 0, 155), Vector3(-90, 0, 75),
+				Vector3(-230, 0, 115), Vector3(-230, 0, -20), Vector3(-105, 0, -20)
+			]
+		"figure8":
+			points = [
+				Vector3(-220, 0, 0), Vector3(-145, 0, -145), Vector3(0, 0, 0),
+				Vector3(145, 0, -145), Vector3(220, 0, 0), Vector3(145, 0, 145),
+				Vector3(0, 0, 0), Vector3(-145, 0, 145)
+			]
+	return points
+
+
+func _sample_route_raw(t: float) -> Vector3:
+	if _route_points.is_empty():
+		return Vector3(TRACK_A * cos(t), 0.0, TRACK_B * sin(t))
+	var count := _route_points.size()
+	var u := fposmod(t, TAU) / TAU * float(count)
+	var index := floori(u)
+	var blend := u - float(index)
+	var p0 := _route_points[(index - 1 + count) % count]
+	var p1 := _route_points[index % count]
+	var p2 := _route_points[(index + 1) % count]
+	var p3 := _route_points[(index + 2) % count]
+	var blend2 := blend * blend
+	var blend3 := blend2 * blend
+	return 0.5 * ((2.0 * p1) + (-p0 + p2) * blend + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * blend2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * blend3)
+
+
 func track_pos(t: float, off: float = 0.0) -> Vector3:
-	return Vector3((TRACK_A + off) * cos(t), 0.0, (TRACK_B + off) * sin(t))
+	if _route_points.is_empty():
+		return Vector3((TRACK_A + off) * cos(t), 0.0, (TRACK_B + off) * sin(t))
+	var center := _sample_route_raw(t)
+	if absf(off) > 0.001:
+		center += track_tangent(t).cross(Vector3.UP).normalized() * off
+	return center
 
 
 func track_tangent(t: float) -> Vector3:
-	return Vector3(-TRACK_A * sin(t), 0.0, TRACK_B * cos(t)).normalized()
+	if _route_points.is_empty():
+		return Vector3(-TRACK_A * sin(t), 0.0, TRACK_B * cos(t)).normalized()
+	var step := 0.001
+	return (_sample_route_raw(t + step) - _sample_route_raw(t - step)).normalized()
 
 
 ## A transform that sits on the track with its +Z (car forward) along the road.
@@ -196,6 +248,7 @@ func _build_walls() -> void:
 		mi.mesh = bm
 		mi.material_override = wall_mat_a if i % 2 == 0 else wall_mat_b
 		mi.transform = xf
+		mi.set_meta("track_wall_segment", i)
 		add_child(mi)
 
 
