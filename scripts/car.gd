@@ -134,7 +134,7 @@ func _apply_model_paint(node: Node) -> void:
 			var source: Material = mesh_instance.get_surface_override_material(surface)
 			if source == null:
 				source = mesh_instance.mesh.surface_get_material(surface)
-			var surface_name := mesh_instance.mesh.get_surface_name(surface).to_lower()
+			var surface_name: String = mesh_instance.mesh.get_surface_name(surface).to_lower()
 			if source != null:
 				surface_name += " " + source.resource_name.to_lower()
 			if not surface_name.contains("paint"):
