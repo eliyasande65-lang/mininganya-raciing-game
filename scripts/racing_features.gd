@@ -145,7 +145,7 @@ func _build_ai_grid() -> void:
 		_ai.append({"node": racer, "t": t, "lane": lane, "speed": 23.0 + float(i % 3) * 2.0, "grid_t": t})
 
 
-func _make_ai_car(root: Node3D, _color: Color) -> void:
+func _make_ai_car(root: Node3D, color: Color) -> void:
 	var model_path: String = OPPONENT_MODEL_PATHS[_ai_model_counter % OPPONENT_MODEL_PATHS.size()]
 	_ai_model_counter += 1
 	var packed := ResourceLoader.load(model_path) as PackedScene
@@ -158,6 +158,7 @@ func _make_ai_car(root: Node3D, _color: Color) -> void:
 		return
 	model.name = "ImportedOpponentCar"
 	root.add_child(model)
+	_tint_model_paint(model, color)
 	var bounds := _measure_ai_model_bounds(model, Transform3D.IDENTITY)
 	if bounds.size.length() < 0.01:
 		model.scale = Vector3.ONE * 0.5
@@ -167,6 +168,26 @@ func _make_ai_car(root: Node3D, _color: Color) -> void:
 	fit = minf(fit, 1.55 / maxf(bounds.size.y, 0.01))
 	model.scale = Vector3.ONE * fit
 	model.position.y = -bounds.position.y * fit + 0.08
+
+
+func _tint_model_paint(node: Node, color: Color) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		var mesh_instance := node as MeshInstance3D
+		for surface in mesh_instance.mesh.get_surface_count():
+			var source: Material = mesh_instance.get_surface_override_material(surface)
+			if source == null:
+				source = mesh_instance.mesh.surface_get_material(surface)
+			var surface_name := mesh_instance.mesh.get_surface_name(surface).to_lower()
+			if source != null:
+				surface_name += " " + source.resource_name.to_lower()
+			if not surface_name.contains("paint"):
+				continue
+			if source is StandardMaterial3D:
+				var painted := (source as StandardMaterial3D).duplicate() as StandardMaterial3D
+				painted.albedo_color = color
+				mesh_instance.set_surface_override_material(surface, painted)
+	for child in node.get_children():
+		_tint_model_paint(child, color)
 
 
 func _measure_ai_model_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
