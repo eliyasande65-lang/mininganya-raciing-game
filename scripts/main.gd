@@ -355,10 +355,11 @@ func _make_parked_car(xf: Transform3D, _color: Color) -> void:
 			rb.add_child(model)
 			var bounds := _measure_vehicle_bounds(model, Transform3D.IDENTITY)
 			if bounds.size.length() > 0.01:
-				var fit := minf(4.2 / maxf(bounds.size.z, 0.01), 1.9 / maxf(bounds.size.x, 0.01))
-				fit = minf(fit, 1.8 / maxf(bounds.size.y, 0.01))
+				var fit := minf(5.2 / maxf(bounds.size.z, 0.01), 2.3 / maxf(bounds.size.x, 0.01))
+				fit = minf(fit, 2.05 / maxf(bounds.size.y, 0.01))
 				model.scale = Vector3.ONE * fit
-				model.position.y = -bounds.position.y * fit + 0.05
+				# Parked vehicles rest on the ground plane, not above it.
+				model.position.y = -bounds.position.y * fit
 	else:
 		push_warning("Could not load parked vehicle model: " + model_path)
 	add_child(rb)
@@ -443,7 +444,7 @@ func _update_gate_colors() -> void:
 func _spawn_car() -> void:
 	car = CarScript.new()
 	add_child(car)
-	last_safe_xform = track_xform(PI * 0.5 - 0.05, 0.0, 1.0)
+	last_safe_xform = track_xform(PI * 0.5 - 0.05, 0.0, 0.58)
 	car.global_transform = last_safe_xform
 	car.damaged.connect(_on_car_damaged)
 
@@ -524,7 +525,7 @@ func _on_gate_entered(body: Node, index: int) -> void:
 			lap_running = true
 			lap_time = 0.0
 			next_gate = 1
-			last_safe_xform = track_xform(PI * 0.5, 0.0, 1.0)
+			last_safe_xform = track_xform(PI * 0.5, 0.0, 0.58)
 	elif lap_running and index == next_gate:
 		next_gate += 1
 		last_safe_xform = track_xform([0.0, PI, PI * 1.5, TAU][index], 0.0, 1.0)
