@@ -5,7 +5,7 @@ extends Node
 const ENGINE_RATE := 22050
 const TRACK_A := 260.0
 const TRACK_B := 200.0
-const AI_COUNT := 4
+const AI_COUNT := 7
 const OPPONENT_MODEL_PATHS := [
 	"res://assets/vehicles/opponentsrandomcars/suv-01.glb",
 	"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",
@@ -20,6 +20,11 @@ var _engine_playback: AudioStreamGeneratorPlayback
 var _phase := 0.0
 var _engine_level := 0.0
 var _engine_frequency := 55.0
+var _engine_gain := 0.0
+var _player_progress := 0.0
+var _player_last_t := GRID_T
+var _player_progress_initialized := false
+var _settings_backdrop: ColorRect
 var _volume := 0.72
 var _camera_distance := 7.5
 var _settings_panel: PanelContainer
@@ -47,12 +52,16 @@ func _initialize_features() -> void:
 		call_deferred("_initialize_features")
 		return
 	_load_settings()
+	main.camera_follow_distance = _camera_distance
 	_add_engine_audio()
 	_build_ai_grid()
+	_build_finish_line()
+	_add_soft_car_shadow()
 	_open_junction_wall_gaps()
 	_build_junction_roads()
 	_apply_grass_visual()
 	_build_settings_ui()
+	main.hud.set_race_position(1, AI_COUNT + 1)
 	# Hold the original start/finish sensor until the grid is ready.
 	if main.gates.size() > 0:
 		main.gates[0].monitoring = false
@@ -63,7 +72,7 @@ func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://race_settings.cfg") == OK:
 		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.72)), 0.0, 1.0)
-		_camera_distance = clampf(float(cfg.get_value("camera", "follow_distance", 7.5)), 4.5, 15.0)
+		_camera_distance = clampf(float(cfg.get_value("camera", "follow_distance", 4.4)), 3.4, 6.5)
 
 
 func _save_settings() -> void:
@@ -76,12 +85,12 @@ func _save_settings() -> void:
 func _add_engine_audio() -> void:
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = ENGINE_RATE
-	generator.buffer_length = 0.35
+	generator.buffer_length = 1.0
 	_engine_player = AudioStreamPlayer3D.new()
 	_engine_player.name = "ProceduralEngineAudio"
 	_engine_player.stream = generator
-	_engine_player.unit_size = 18.0
-	_engine_player.max_distance = 100.0
+	_engine_player.unit_size = 9.0
+	_engine_player.max_distance = 75.0
 	_engine_player.volume_db = linear_to_db(maxf(_volume, 0.001))
 	main.car.add_child(_engine_player)
 	_engine_player.play()
@@ -92,66 +101,73 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(main) or not is_instance_valid(main.car):
 		return
 	_update_engine_audio(delta)
-	_update_camera_distance(delta)
 	_update_race_start(delta)
+	if _race_state == 2:
+		_update_player_position()
+		
+func _physics_process(delta: float) -> void:
 	_update_ai(delta)
 
 
 func _update_engine_audio(delta: float) -> void:
 	var throttle: float = clampf(main.car.throttle_input, 0.0, 1.0)
-	var speed_ratio: float = clampf(main.car.speed_kmh() / 180.0, 0.0, 1.0)
-	var target_level := 0.12 + throttle * 0.58 + speed_ratio * 0.20
-	_engine_level = lerpf(_engine_level, target_level, clampf(delta * (3.8 if throttle > 0.05 else 1.8), 0.0, 1.0))
-	var target_frequency := 52.0 + speed_ratio * 92.0 + throttle * 42.0
-	_engine_frequency = lerpf(_engine_frequency, target_frequency, clampf(delta * 4.5, 0.0, 1.0))
-	# Frequency is generated sample-by-sample below. Keep player pitch fixed
-	# to avoid double pitch modulation and the buzzy/rattling artefact.
+	var speed_ratio: float = clampf(main.car.speed_kmh() / 170.0, 0.0, 1.0)
+	var target_level := 0.06 + throttle * 0.34 + speed_ratio * 0.22
+	_engine_level = lerpf(_engine_level, target_level, clampf(delta * 2.8, 0.0, 1.0))
+	var target_frequency := 48.0 + speed_ratio * 78.0 + throttle * 34.0
 	_engine_player.pitch_scale = 1.0
-	_engine_player.volume_db = linear_to_db(maxf(_volume, 0.001))
+	_engine_player.volume_db = linear_to_db(maxf(_volume, 0.0001))
 	if _engine_playback == null:
 		return
-	var frames := mini(_engine_playback.get_frames_available(), 768)
+	var frames := mini(_engine_playback.get_frames_available(), 2048)
 	if frames <= 0:
 		return
 	var samples := PackedVector2Array()
 	samples.resize(frames)
-	var gain := minf(0.36, _engine_level * 0.28)
+	var start_frequency := _engine_frequency
+	var start_gain := _engine_gain
+	var end_gain := minf(0.24, _engine_level * 0.22)
 	for i in frames:
-		_phase = fposmod(_phase + TAU * _engine_frequency / float(ENGINE_RATE), TAU)
-		# Soft, even harmonic stack with a quiet low-frequency engine bed.
-		var fundamental := sin(_phase)
-		var second := sin(_phase * 2.0 + 0.08)
-		var third := sin(_phase * 3.0 + 0.16)
-		var bass := sin(_phase * 0.5)
-		var tone := fundamental * 0.72 + second * 0.18 + third * 0.06 + bass * 0.10
-		var sample := tone * gain
+		var blend: float = float(i + 1) / float(frames)
+		var frequency := lerpf(start_frequency, target_frequency, blend)
+		_engine_gain = lerpf(start_gain, end_gain, blend)
+		_phase = fposmod(_phase + TAU * frequency / float(ENGINE_RATE), TAU)
+		# A clean fundamental and very restrained second harmonic. No subharmonic
+		# beat, phase wobble, or hard block-to-block gain changes.
+		var tone := sin(_phase) * 0.88 + sin(_phase * 2.0) * 0.12
+		var sample := tone * _engine_gain
 		samples[i] = Vector2(sample, sample)
+	_engine_frequency = target_frequency
+	_engine_gain = end_gain
 	_engine_playback.push_buffer(samples)
 
 
-func _update_camera_distance(delta: float) -> void:
-	var direction: Vector3 = main.car.global_transform.basis.z
-	direction.y = 0.0
-	if direction.length_squared() < 0.001:
-		return
-	direction = direction.normalized()
-	var speed_extra := clampf(main.car.speed_kmh() / 200.0, 0.0, 1.0) * 2.5
-	var target: Vector3 = main.car.global_position - direction * (_camera_distance + speed_extra) + Vector3(0, 3.0, 0)
-	main.camera.global_position = main.camera.global_position.lerp(target, clampf(delta * 8.0, 0.0, 1.0))
-	main.camera.look_at(main.car.global_position + direction * 4.0 + Vector3(0, 1.0, 0), Vector3.UP)
-
 
 func _build_ai_grid() -> void:
-	var colors := [Color(0.9, 0.12, 0.08), Color(0.08, 0.3, 0.95), Color(0.95, 0.7, 0.08), Color(0.72, 0.72, 0.78)]
+	var colors := [
+		Color(0.9, 0.12, 0.08), Color(0.08, 0.3, 0.95), Color(0.95, 0.7, 0.08),
+		Color(0.72, 0.72, 0.78), Color(0.12, 0.72, 0.32), Color(0.85, 0.32, 0.82),
+		Color(0.08, 0.72, 0.78)
+	]
+	var lanes := [-4.8, 4.8, -1.6, 1.6, -4.8, 1.6, -1.6]
 	for i in AI_COUNT:
-		var racer := Node3D.new()
+		var racer := StaticBody3D.new()
 		racer.name = "Racer_%02d" % (i + 1)
+		racer.collision_layer = 1
+		racer.collision_mask = 1
+		var collision := CollisionShape3D.new()
+		var hull := BoxShape3D.new()
+		hull.size = Vector3(2.15, 1.15, 4.8)
+		collision.shape = hull
+		collision.position.y = 0.58
+		racer.add_child(collision)
 		_make_ai_car(racer, colors[i])
 		main.add_child(racer)
-		var t := GRID_T - 0.045 * float(i + 1)
-		var lane: float = [-4.2, 4.2, -4.2, 4.2][i]
+		var progress := -0.045 * float(i + 1)
+		var t := fposmod(GRID_T + progress, TAU)
+		var lane: float = lanes[i]
 		racer.global_transform = main.track_xform(t, lane, 0.0)
-		_ai.append({"node": racer, "t": t, "lane": lane, "speed": 23.0 + float(i % 3) * 2.0, "grid_t": t})
+		_ai.append({"node": racer, "t": t, "lane": lane, "speed": 20.0 + float(i % 4) * 1.8, "progress": progress})
 
 
 func _make_ai_car(root: Node3D, color: Color) -> void:
@@ -241,6 +257,9 @@ func _update_race_start(delta: float) -> void:
 		main.hud.show_message("GRID READY\n%d" % count, 1.0)
 	if _countdown <= 0.0:
 		_race_state = 2
+		_player_progress = 0.0
+		_player_last_t = GRID_T
+		_player_progress_initialized = true
 		if main.gates.size() > 0:
 			main.gates[0].monitoring = true
 		main.hud.show_message("GO!  RACE STARTED", 2.5)
@@ -250,14 +269,101 @@ func _update_ai(delta: float) -> void:
 	if _race_state != 2:
 		return
 	for racer in _ai:
-		var t: float = float(racer["t"])
+		var progress: float = float(racer["progress"])
+		var t: float = fposmod(GRID_T + progress, TAU)
 		var speed: float = float(racer["speed"])
 		var lane: float = float(racer["lane"])
 		var arc_rate: float = (main.track_pos(t + 0.001) - main.track_pos(t - 0.001)).length() / 0.002
-		t = fposmod(t + speed * delta / maxf(arc_rate, 1.0), TAU)
+		progress += speed * delta / maxf(arc_rate, 1.0)
+		racer["progress"] = progress
+		t = fposmod(GRID_T + progress, TAU)
 		racer["t"] = t
-		var node: Node3D = racer["node"]
+		var node: StaticBody3D = racer["node"]
 		node.global_transform = main.track_xform(t, lane, 0.0)
+
+
+func _update_player_position() -> void:
+	var current_t := _estimate_player_t()
+	if not _player_progress_initialized:
+		_player_last_t = current_t
+		_player_progress_initialized = true
+	var delta_t := wrapf(current_t - _player_last_t, -PI, PI)
+	_player_progress += delta_t
+	_player_last_t = current_t
+	var position := 1
+	for racer in _ai:
+		if float(racer["progress"]) > _player_progress:
+			position += 1
+	main.hud.set_race_position(position, AI_COUNT + 1)
+
+
+func _estimate_player_t() -> float:
+	var car_pos: Vector2 = Vector2(main.car.global_position.x, main.car.global_position.z)
+	var best_t := GRID_T
+	var best_distance := INF
+	const SAMPLES := 96
+	for i in SAMPLES:
+		var t := TAU * float(i) / float(SAMPLES)
+		var p: Vector3 = main.track_pos(t)
+		var distance := car_pos.distance_squared_to(Vector2(p.x, p.z))
+		if distance < best_distance:
+			best_distance = distance
+			best_t = t
+	return best_t
+
+
+func _build_finish_line() -> void:
+	var holder := Node3D.new()
+	holder.name = "VisibleStartFinishLine"
+	holder.global_transform = main.track_xform(PI * 0.5, 0.0, 0.04)
+	main.add_child(holder)
+	var colors := [Color.WHITE, Color(0.08, 0.08, 0.08)]
+	for block in 8:
+		var stripe := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(ROAD_W / 8.0, 0.08, 1.0)
+		stripe.mesh = mesh
+		var material := StandardMaterial3D.new()
+		material.albedo_color = colors[block % 2]
+		material.roughness = 0.65
+		stripe.material_override = material
+		stripe.position.x = -ROAD_W * 0.5 + (float(block) + 0.5) * ROAD_W / 8.0
+		holder.add_child(stripe)
+	var label := Label3D.new()
+	label.text = "START / FINISH"
+	label.font_size = 42
+	label.outline_size = 8
+	label.modulate = Color(1.0, 0.92, 0.3)
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = Vector3(0, 7.0, 0)
+	holder.add_child(label)
+
+
+func _add_soft_car_shadow() -> void:
+	var shadow := MeshInstance3D.new()
+	shadow.name = "SoftGroundContactShadow"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(3.2, 5.2)
+	shadow.mesh = quad
+	shadow.rotation.x = -PI * 0.5
+	shadow.position.y = -0.56
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
+void fragment() {
+	vec2 p = (UV - vec2(0.5)) * 2.0;
+	float d = length(p);
+	float alpha = (1.0 - smoothstep(0.10, 1.0, d)) * 0.30;
+	ALBEDO = vec3(0.015, 0.02, 0.025);
+	ALPHA = alpha;
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	shadow.material_override = material
+	main.car.add_child(shadow)
 
 
 func _open_junction_wall_gaps() -> void:
@@ -433,9 +539,18 @@ func _build_settings_ui() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(root)
 	var button := Button.new()
-	button.text = "SETTINGS"
-	button.position = Vector2(-425, 16)
-	button.size = Vector2(125, 56)
+	button.text = "⚙  SETTINGS"
+	button.position = Vector2(-430, 16)
+	button.size = Vector2(150, 54)
+	button.add_theme_font_size_override("font_size", 18)
+	var settings_button_style := StyleBoxFlat.new()
+	settings_button_style.bg_color = Color(0.055, 0.065, 0.10, 0.92)
+	settings_button_style.border_color = Color(0.82, 0.66, 0.20, 0.95)
+	settings_button_style.set_border_width_all(2)
+	settings_button_style.set_corner_radius_all(14)
+	button.add_theme_stylebox_override("normal", settings_button_style)
+	button.add_theme_stylebox_override("hover", settings_button_style)
+	button.add_theme_stylebox_override("pressed", settings_button_style)
 	button.anchor_left = 1.0
 	button.anchor_right = 1.0
 	button.add_theme_font_size_override("font_size", 20)
@@ -447,20 +562,46 @@ func _build_settings_ui() -> void:
 	_settings_panel.anchor_right = 0.5
 	_settings_panel.anchor_top = 0.5
 	_settings_panel.anchor_bottom = 0.5
-	_settings_panel.offset_left = -280
-	_settings_panel.offset_right = 280
-	_settings_panel.offset_top = -240
-	_settings_panel.offset_bottom = 240
+	_settings_panel.offset_left = -300
+	_settings_panel.offset_right = 300
+	_settings_panel.offset_top = -260
+	_settings_panel.offset_bottom = 260
 	_settings_panel.visible = false
 	_settings_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.055, 0.065, 0.10, 0.97)
+	panel_style.border_color = Color(0.82, 0.66, 0.20, 0.95)
+	panel_style.set_border_width_all(2)
+	panel_style.set_corner_radius_all(22)
+	panel_style.shadow_color = Color(0, 0, 0, 0.55)
+	panel_style.shadow_size = 24
+	panel_style.content_margin_left = 20
+	panel_style.content_margin_right = 20
+	panel_style.content_margin_top = 18
+	panel_style.content_margin_bottom = 18
+	_settings_panel.add_theme_stylebox_override("panel", panel_style)
 	root.add_child(_settings_panel)
+	_settings_backdrop = ColorRect.new()
+	_settings_backdrop.color = Color(0.01, 0.015, 0.03, 0.62)
+	_settings_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_settings_backdrop.visible = false
+	_settings_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(_settings_backdrop)
+	_settings_panel.move_to_front()
+	var margins := MarginContainer.new()
+	margins.add_theme_constant_override("margin_left", 12)
+	margins.add_theme_constant_override("margin_right", 12)
+	margins.add_theme_constant_override("margin_top", 8)
+	margins.add_theme_constant_override("margin_bottom", 8)
+	_settings_panel.add_child(margins)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
-	_settings_panel.add_child(vb)
+	vb.add_theme_constant_override("separation", 12)
+	margins.add_child(vb)
 	var title := Label.new()
 	title.text = "RACE SETTINGS"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_font_size_override("font_size", 32)
+	title.add_theme_color_override("font_color", Color(1.0, 0.84, 0.28))
 	vb.add_child(title)
 	var track_label := Label.new()
 	track_label.text = "Choose circuit (reloads race)"
@@ -484,6 +625,8 @@ func _build_settings_ui() -> void:
 	garage_button.pressed.connect(_open_garage_from_settings)
 	vb.add_child(garage_button)
 	_volume_label = Label.new()
+	_volume_label.add_theme_font_size_override("font_size", 17)
+	_volume_label.add_theme_color_override("font_color", Color(0.86, 0.88, 0.94))
 	vb.add_child(_volume_label)
 	_volume_slider = HSlider.new()
 	_volume_slider.min_value = 0.0
@@ -493,10 +636,12 @@ func _build_settings_ui() -> void:
 	_volume_slider.value_changed.connect(_on_volume_changed)
 	vb.add_child(_volume_slider)
 	_distance_label = Label.new()
+	_distance_label.add_theme_font_size_override("font_size", 17)
+	_distance_label.add_theme_color_override("font_color", Color(0.86, 0.88, 0.94))
 	vb.add_child(_distance_label)
 	_distance_slider = HSlider.new()
-	_distance_slider.min_value = 4.5
-	_distance_slider.max_value = 15.0
+	_distance_slider.min_value = 3.4
+	_distance_slider.max_value = 6.5
 	_distance_slider.step = 0.5
 	_distance_slider.value = _camera_distance
 	_distance_slider.value_changed.connect(_on_distance_changed)
@@ -504,6 +649,7 @@ func _build_settings_ui() -> void:
 	var close := Button.new()
 	close.text = "SAVE & CLOSE"
 	close.custom_minimum_size.y = 52
+	close.add_theme_font_size_override("font_size", 19)
 	close.pressed.connect(_toggle_settings)
 	vb.add_child(close)
 	_update_setting_labels()
@@ -511,6 +657,7 @@ func _build_settings_ui() -> void:
 
 func _open_garage_from_settings() -> void:
 	_settings_panel.visible = false
+	_settings_backdrop.visible = false
 	if is_instance_valid(main.hud):
 		main.hud.toggle_garage()
 
@@ -526,6 +673,7 @@ func _on_track_selected(index: int) -> void:
 
 func _toggle_settings() -> void:
 	_settings_panel.visible = not _settings_panel.visible
+	_settings_backdrop.visible = _settings_panel.visible
 	if _settings_panel.visible:
 		_settings_panel.move_to_front()
 
@@ -537,7 +685,8 @@ func _on_volume_changed(value: float) -> void:
 
 
 func _on_distance_changed(value: float) -> void:
-	_camera_distance = clampf(value, 4.5, 15.0)
+	_camera_distance = clampf(value, 3.4, 6.5)
+	main.camera_follow_distance = _camera_distance
 	_update_setting_labels()
 	_save_settings()
 
@@ -546,4 +695,4 @@ func _update_setting_labels() -> void:
 	if _volume_label != null:
 		_volume_label.text = "Engine sound volume: %d%%" % int(_volume * 100.0)
 	if _distance_label != null:
-		_distance_label.text = "Camera follow distance: %.1f m" % _camera_distance
+		_distance_label.text = "Camera framing: %.1f m  ·  close-up" % _camera_distance
