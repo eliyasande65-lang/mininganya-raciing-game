@@ -499,6 +499,8 @@ func _apply_grass_visual() -> void:
 	grass_shader.code = """
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+uniform sampler2D grass_albedo : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool use_grass_albedo = false;
 varying vec3 world_position;
 
 float hash21(vec2 p) {
@@ -530,6 +532,10 @@ void fragment() {
 	grass = mix(grass, sunlit_grass, smoothstep(0.56, 0.88, clump) * 0.34);
 	grass *= 0.76 + micro * 0.42;
 	grass = mix(grass, vec3(0.22, 0.25, 0.085), smoothstep(0.58, 0.86, fleck) * 0.12);
+	if (use_grass_albedo) {
+		vec3 photo_grass = texture(grass_albedo, p * 0.65).rgb;
+		grass = mix(grass, photo_grass, 0.58);
+	}
 
 	// Two tapered blade strokes per cell, with pixel-width antialiasing.
 	vec2 grid = p * 2.05;
@@ -563,6 +569,17 @@ void fragment() {
 			if plane.size.x >= 1000.0 and plane.size.y >= 1000.0:
 				var material := ShaderMaterial.new()
 				material.shader = grass_shader
+				var grass_texture_paths := [
+					"res://Texture/Grass.jpg", "res://Texture/grass.jpg",
+					"res://Texture/Grass_Albedo.jpg", "res://Texture/grass_1.png",
+					"res://Texture/grass_2.jpg", "res://Texture/seamless_grass_01.png",
+					"res://Texture/grass.png"
+				]
+				for texture_path in grass_texture_paths:
+					if ResourceLoader.exists(texture_path):
+						material.set_shader_parameter("grass_albedo", load(texture_path))
+					material.set_shader_parameter("use_grass_albedo", true)
+					break
 				child.material_override = material
 				break
 
