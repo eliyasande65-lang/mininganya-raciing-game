@@ -141,7 +141,7 @@ func _build_ai_grid() -> void:
 		main.add_child(racer)
 		var t := GRID_T - 0.045 * float(i + 1)
 		var lane: float = [-4.2, 4.2, -4.2, 4.2][i]
-		racer.global_transform = main.track_xform(t, lane, 0.9)
+		racer.global_transform = main.track_xform(t, lane, 0.0)
 		_ai.append({"node": racer, "t": t, "lane": lane, "speed": 23.0 + float(i % 3) * 2.0, "grid_t": t})
 
 
@@ -226,7 +226,7 @@ func _update_ai(delta: float) -> void:
 		t = fmod(t + speed * delta / maxf(radius, 1.0), TAU)
 		racer["t"] = t
 		var node: Node3D = racer["node"]
-		node.global_transform = main.track_xform(t, lane, 0.9)
+		node.global_transform = main.track_xform(t, lane, 0.0)
 
 
 func _open_junction_wall_gaps() -> void:
