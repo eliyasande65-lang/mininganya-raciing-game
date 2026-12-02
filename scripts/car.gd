@@ -99,6 +99,7 @@ func _load_selected_car_model() -> void:
 	model.name = "CarModel"
 	# Imported vehicle assets already face this game's local +Z forward axis.
 	_visual_root.add_child(model)
+	_apply_model_paint(model)
 	var bounds := _measure_model_bounds(model, Transform3D.IDENTITY)
 	if bounds.size.length() < 0.01:
 		model.scale = Vector3.ONE * 0.5
@@ -124,6 +125,25 @@ func _measure_model_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
 				combined = combined.merge(child_bounds) if found else child_bounds
 				found = true
 	return combined if found else AABB()
+
+
+func _apply_model_paint(node: Node) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		var mesh_instance := node as MeshInstance3D
+		for surface in mesh_instance.mesh.get_surface_count():
+			var surface_name := mesh_instance.mesh.get_surface_name(surface).to_lower()
+			if not surface_name.contains("paint"):
+				continue
+			var source: Material = mesh_instance.get_surface_override_material(surface)
+			if source == null:
+				source = mesh_instance.mesh.surface_get_material(surface)
+			if source is StandardMaterial3D:
+				var painted := (source as StandardMaterial3D).duplicate() as StandardMaterial3D
+				var burnt := Color(0.12, 0.08, 0.06)
+				painted.albedo_color = _paint.lerp(burnt, clampf(damage / 100.0, 0.0, 1.0) * 0.8)
+				mesh_instance.set_surface_override_material(surface, painted)
+	for child in node.get_children():
+		_apply_model_paint(child)
 
 
 func _build_wheels() -> void:
@@ -203,7 +223,10 @@ func _update_look() -> void:
 	# Damage darkens and "burns" the paint.
 	var burnt := Color(0.12, 0.08, 0.06)
 	_body_mat.albedo_color = _paint.lerp(burnt, clampf(damage / 100.0, 0.0, 1.0) * 0.8)
-	_smoke.emitting = damage > 55.0
+	if is_instance_valid(_visual_root):
+		_apply_model_paint(_visual_root)
+	if is_instance_valid(_smoke):
+		_smoke.emitting = damage > 55.0
 
 
 func repair() -> void:
