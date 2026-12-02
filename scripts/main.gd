@@ -507,10 +507,10 @@ func _update_camera(delta: float) -> void:
 	fwd = fwd.normalized()
 	_cam_dir = _cam_dir.lerp(fwd, clampf(5.0 * delta, 0.0, 1.0)).normalized()
 	var speed_kmh: float = car.speed_kmh()
-	var dist := camera_follow_distance + clampf(speed_kmh / 260.0, 0.0, 1.0) * 0.45
-	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, 2.25, 0)
+	var dist := camera_follow_distance
+	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, 1.8, 0)
 	camera.global_position = camera.global_position.lerp(target_pos, clampf(5.5 * delta, 0.0, 1.0))
-	camera.look_at(car.global_position + _cam_dir * 2.5 + Vector3(0, 0.85, 0), Vector3.UP)
+	camera.look_at(car.global_position + _cam_dir * 1.6 + Vector3(0, 0.8, 0), Vector3.UP)
 	# Keep FOV constant: zoom pumping caused the previous in/out camera shake.
 	camera.fov = 45.0
 
