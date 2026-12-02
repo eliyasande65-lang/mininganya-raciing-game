@@ -528,7 +528,7 @@ func _on_gate_entered(body: Node, index: int) -> void:
 			last_safe_xform = track_xform(PI * 0.5, 0.0, 0.58)
 	elif lap_running and index == next_gate:
 		next_gate += 1
-		last_safe_xform = track_xform([0.0, PI, PI * 1.5, TAU][index], 0.0, 1.0)
+		last_safe_xform = track_xform([0.0, PI, PI * 1.5, TAU][index], 0.0, 0.58)
 		hud.show_message("Checkpoint %d / 3" % index, 1.5)
 	# gate 3 (index 3) is at TAU; after it the next target is the start line again
 	if next_gate == 4:
