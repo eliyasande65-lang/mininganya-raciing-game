@@ -10,7 +10,7 @@ const TRACK_B := 200.0        # half-depth of the oval
 const ROAD_W := 16.0
 const SEGMENTS := 96
 const WALL_OFFSET := 15.0
-
+const PARKED_MODEL_PATHS := [\n\t"res://assets/vehicles/opponentsrandomcars/suv-01.glb",\n\t"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",\n\t"res://assets/vehicles/opponentsrandomcars/box-truck-01.glb"\n]\n
 const BASE_PRIZE := 15000     # KSh for finishing a lap
 const BONUS_PER_SECOND := 400 # KSh per second faster than PAR_TIME
 const PAR_TIME := 90.0
@@ -29,6 +29,7 @@ var _cam_dir := Vector3.FORWARD
 var _shake := 0.0
 var _rng := RandomNumberGenerator.new()
 var _route_points: Array[Vector3] = []
+var _parked_model_index := 0
 
 
 func _ready() -> void:
@@ -307,7 +308,7 @@ func _build_obstacles() -> void:
 	var car_ts := [0.7, 1.7, 2.7, 3.7, 4.9, 5.9]
 	for k in car_ts.size():
 		var side := -1.0 if k % 2 == 0 else 1.0
-		var xf := track_xform(car_ts[k], side * 5.5, 0.9)
+		var xf := track_xform(car_ts[k], side * 5.5, 0.0)
 		_make_parked_car(xf, colors[k])
 
 
@@ -329,30 +330,50 @@ func _make_crate(pos: Vector3, basis: Basis, mat: Material) -> void:
 	rb.global_transform = Transform3D(basis, pos)
 
 
-func _make_parked_car(xf: Transform3D, color: Color) -> void:
+func _make_parked_car(xf: Transform3D, _color: Color) -> void:
 	var rb := RigidBody3D.new()
 	rb.mass = 700.0
 	var cs := CollisionShape3D.new()
 	var sh := BoxShape3D.new()
-	sh.size = Vector3(1.8, 1.0, 4.2)
+	sh.size = Vector3(2.0, 1.1, 4.5)
 	cs.shape = sh
+	cs.position.y = 0.55
 	rb.add_child(cs)
-	var body := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(1.8, 0.6, 4.2)
-	body.mesh = bm
-	body.material_override = _mat(color, 0.3, 0.5)
-	body.position = Vector3(0, -0.15, 0)
-	rb.add_child(body)
-	var cabin := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(1.5, 0.5, 2.0)
-	cabin.mesh = cm
-	cabin.material_override = _mat(Color(0.08, 0.1, 0.15), 0.1, 0.8)
-	cabin.position = Vector3(0, 0.4, -0.3)
-	rb.add_child(cabin)
+
+	var model_path: String = PARKED_MODEL_PATHS[_parked_model_index % PARKED_MODEL_PATHS.size()]
+	_parked_model_index += 1
+	var packed := ResourceLoader.load(model_path) as PackedScene
+	if packed != null:
+		var model := packed.instantiate() as Node3D
+		if model != null:
+			model.name = "ParkedImportedVehicle"
+			rb.add_child(model)
+			var bounds := _measure_vehicle_bounds(model, Transform3D.IDENTITY)
+			if bounds.size.length() > 0.01:
+				var fit := minf(4.2 / maxf(bounds.size.z, 0.01), 1.9 / maxf(bounds.size.x, 0.01))
+				fit = minf(fit, 1.8 / maxf(bounds.size.y, 0.01))
+				model.scale = Vector3.ONE * fit
+				model.position.y = -bounds.position.y * fit + 0.05
+	else:
+		push_warning("Could not load parked vehicle model: " + model_path)
 	add_child(rb)
 	rb.global_transform = xf
+
+
+func _measure_vehicle_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
+	var combined := AABB()
+	var found := false
+	var node_xform := parent_xform * node.transform
+	if node is MeshInstance3D and node.mesh != null:
+		combined = node.mesh.get_aabb() * node_xform
+		found = true
+	for child in node.get_children():
+		if child is Node3D:
+			var child_bounds := _measure_vehicle_bounds(child, node_xform)
+			if child_bounds.size.length() > 0.001:
+				combined = combined.merge(child_bounds) if found else child_bounds
+				found = true
+	return combined if found else AABB()
 
 
 func _build_gates() -> void:
