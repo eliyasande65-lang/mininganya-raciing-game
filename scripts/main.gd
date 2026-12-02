@@ -384,13 +384,12 @@ func _build_scenery() -> void:
 func _start_tree_animation(node: Node) -> void:
 	if node is AnimationPlayer:
 		var player := node as AnimationPlayer
-		var animations := player.get_animation_list()
-		if not animations.is_empty():
-			player.play(animations[0])
-		return
+		for animation_name in player.get_animation_list():
+			if animation_name != "RESET":
+				player.play(animation_name)
+				return
 	for child in node.get_children():
 		_start_tree_animation(child)
-
 
 ## Crates and parked cars you can smash into (they are real physics objects).
 func _build_obstacles() -> void:
