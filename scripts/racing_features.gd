@@ -316,10 +316,13 @@ func _add_top_triangle(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> v
 
 
 func _build_settings_ui() -> void:
+	var ui_layer := CanvasLayer.new()
+	ui_layer.layer = 20
+	add_child(ui_layer)
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(root)
+	ui_layer.add_child(root)
 	var button := Button.new()
 	button.text = "SETTINGS"
 	button.position = Vector2(-425, 16)
