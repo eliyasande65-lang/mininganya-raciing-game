@@ -264,7 +264,7 @@ func _build_imported_road_segments() -> void:
 	var local_center := bounds.position + bounds.size * 0.5
 	var width_scale := ROAD_W / maxf(bounds.size.x, 0.01)
 	var thickness_scale := 0.08 / maxf(bounds.size.z, 0.01)
-	const ROAD_TILES := 64
+	const ROAD_TILES := 36
 	for i in ROAD_TILES:
 		var t0 := TAU * float(i) / float(ROAD_TILES)
 		var t1 := TAU * float(i + 1) / float(ROAD_TILES)
@@ -335,7 +335,7 @@ func _build_scenery() -> void:
 	if packed == null:
 		push_warning("Tree GLB failed to load: " + TREE_MODEL_PATH)
 		return
-	for i in 88:
+	for i in 26:
 		var t := _rng.randf() * TAU
 		var inside := _rng.randf() < 0.32
 		var offset := -_rng.randf_range(30.0, 82.0) if inside else _rng.randf_range(28.0, 105.0)
