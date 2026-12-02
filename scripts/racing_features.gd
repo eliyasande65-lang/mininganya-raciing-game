@@ -274,32 +274,27 @@ func _update_ai(delta: float) -> void:
 		return
 	for racer in _ai:
 		var progress: float = float(racer["progress"])
-		var t: float = fposmod(GRID_T + progress, TAU)
+		var current_t := fposmod(GRID_T + progress, TAU)
 		var speed: float = float(racer["speed"])
 		var lane: float = float(racer["lane"])
-		var arc_rate: float = (main.track_pos(t + 0.001) - main.track_pos(t - 0.001)).length() / 0.002
-		progress += speed * delta / maxf(arc_rate, 1.0)
-		racer["progress"] = progress
-		t = fposmod(GRID_T + progress, TAU)
-		racer["t"] = t
+		var arc_rate: float = (main.track_pos(current_t + 0.001) - main.track_pos(current_t - 0.001)).length() / 0.002
+		var advance := speed * delta / maxf(arc_rate, 1.0)
+		var target_t := fposmod(current_t + advance, TAU)
+		var target_xform := main.track_xform(target_t, lane, 0.0)
 		var node: CharacterBody3D = racer["node"]
-		var next_xform := main.track_xform(t, lane, 0.0)
-		# Move along the road through the physics server so other racers and
-		# the player can physically block/deflect the opponent.
-		node.global_transform = Transform3D(next_xform.basis, node.global_position)
-		var desired_position: Vector3 = next_xform.origin
-		var displacement: Vector3 = desired_position - node.global_position
+		# Move through the physics server so opponents block and bump one another.
+		node.global_transform = Transform3D(target_xform.basis, node.global_position)
+		var displacement: Vector3 = target_xform.origin - node.global_position
 		var collision: KinematicCollision3D = node.move_and_collide(displacement)
 		if collision == null:
-			progress += speed * delta / maxf(arc_rate, 1.0)
+			progress += advance
 		else:
 			var actual_t := _estimate_t_at_position(node.global_position)
-			progress += wrapf(actual_t - t, -PI, PI)
+			progress += wrapf(actual_t - current_t, -PI, PI)
 		racer["progress"] = progress
 		racer["t"] = fposmod(GRID_T + progress, TAU)
-		# Preserve collision-resolved position; only update the facing basis.
-		node.global_transform = Transform3D(next_xform.basis, node.global_position)
-
+		var facing := main.track_xform(float(racer["t"]), lane, 0.0)
+		node.global_transform = Transform3D(facing.basis, node.global_position)
 
 func _update_player_position() -> void:
 	var current_t := _estimate_player_t()
