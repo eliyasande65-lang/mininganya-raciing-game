@@ -268,8 +268,7 @@ func _build_imported_road_segments() -> void:
 		var t0 := TAU * float(i) / float(ROAD_TILES)
 		var t1 := TAU * float(i + 1) / float(ROAD_TILES)
 		var center := (track_pos(t0) + track_pos(t1)) * 0.5
-		var tangent := track_tangent((t0 + t1) * 0.5
-		).normalized()
+		var tangent := track_tangent((t0 + t1) * 0.5).normalized()
 		var segment_length := track_pos(t0).distance_to(track_pos(t1)) + 0.45
 		var length_scale := segment_length / maxf(bounds.size.y, 0.01)
 		var yaw := atan2(tangent.x, tangent.z)
