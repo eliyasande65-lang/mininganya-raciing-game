@@ -31,7 +31,7 @@ var lap_time := 0.0
 var next_gate := 1                  # gates 1..3 are checkpoints, 0 is start/finish
 var last_safe_xform: Transform3D
 var _cam_dir := Vector3.FORWARD
-var _shake := 0.0
+var camera_follow_distance := 4.4
 var _rng := RandomNumberGenerator.new()
 var _route_points: Array[Vector3] = []
 var _parked_model_index := 0
@@ -151,10 +151,15 @@ func _build_environment() -> void:
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50, -35, 0)
+	sun.light_size = 2.0
 	sun.light_energy = 1.2
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 90.0
+	sun.directional_shadow_max_distance = 48.0
+	sun.shadow_bias = 0.035
+	sun.shadow_normal_bias = 1.0
+	sun.shadow_blur = 2.0
+	sun.shadow_opacity = 0.72
 	add_child(sun)
 
 
@@ -291,8 +296,19 @@ func _build_scenery() -> void:
 	crown_mesh.height = 4.0
 	crown_mesh.radial_segments = 10
 	crown_mesh.rings = 5
-	_multimesh(trunk_mesh, _mat(Color(0.35, 0.22, 0.12)), trunks)
-	_multimesh(crown_mesh, _mat(Color(0.1, 0.4, 0.15)), crowns)
+	# Use the uploaded bark/leaf maps on the offline procedural trees.
+	var bark := StandardMaterial3D.new()
+	bark.albedo_texture = load("res://Texture/Bark___0.jpg") as Texture2D
+	bark.albedo_color = Color(0.92, 0.86, 0.72)
+	bark.roughness = 0.96
+	bark.uv1_scale = Vector3(1.0, 2.5, 1.0)
+	var foliage := StandardMaterial3D.new()
+	foliage.albedo_texture = load("res://Texture/Oak_Leav.jpg") as Texture2D
+	foliage.albedo_color = Color(0.78, 0.92, 0.72)
+	foliage.roughness = 1.0
+	foliage.uv1_scale = Vector3(2.0, 2.0, 1.0)
+	_multimesh(trunk_mesh, bark, trunks)
+	_multimesh(crown_mesh, foliage, crowns)
 
 
 ## Crates and parked cars you can smash into (they are real physics objects).
@@ -451,7 +467,7 @@ func _spawn_car() -> void:
 
 func _build_camera() -> void:
 	camera = Camera3D.new()
-	camera.fov = 72.0
+	camera.fov = 52.0
 	camera.far = 900.0
 	add_child(camera)
 	camera.current = true
@@ -501,15 +517,12 @@ func _update_camera(delta: float) -> void:
 		fwd = _cam_dir
 	fwd = fwd.normalized()
 	_cam_dir = _cam_dir.lerp(fwd, clampf(5.0 * delta, 0.0, 1.0)).normalized()
-	var speed_kmh: float = car.speed_kmh()
-	var dist := 7.5 + clampf(speed_kmh / 200.0, 0.0, 1.0) * 2.5
-	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, 3.0, 0)
-	camera.global_position = camera.global_position.lerp(target_pos, clampf(8.0 * delta, 0.0, 1.0))
-	if _shake > 0.0:
-		camera.global_position += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.4
-		_shake = maxf(0.0, _shake - delta * 2.5)
-	camera.look_at(car.global_position + _cam_dir * 4.0 + Vector3(0, 1.0, 0), Vector3.UP)
-	camera.fov = lerpf(camera.fov, 70.0 + clampf(speed_kmh / 250.0, 0.0, 1.0) * 14.0, clampf(3.0 * delta, 0.0, 1.0))
+	var dist := camera_follow_distance
+	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, 1.8, 0)
+	camera.global_position = camera.global_position.lerp(target_pos, clampf(5.5 * delta, 0.0, 1.0))
+	camera.look_at(car.global_position + _cam_dir * 1.6 + Vector3(0, 0.8, 0), Vector3.UP)
+	# Keep FOV constant: zoom pumping caused the previous in/out camera shake.
+	camera.fov = 45.0
 
 
 # ------------------------------------------------------------- race rules --
@@ -556,7 +569,7 @@ func reset_car() -> void:
 
 # ------------------------------------------------------------ UI callbacks --
 func _on_car_damaged(total: float) -> void:
-	_shake = clampf(_shake + 0.6, 0.0, 1.2)
+	
 	if total >= 100.0:
 		hud.show_message("Car wrecked! Open the GARAGE to repair", 3.0)
 

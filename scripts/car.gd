@@ -73,15 +73,15 @@ func _build_body() -> void:
 	# Keep simple, stable collision hulls independent from the detailed visual.
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(1.8, 0.55, 4.2)
+	shape.size = Vector3(2.2, 0.65, 4.8)
 	col.shape = shape
 	col.position = Vector3(0, 0.35, 0)
 	add_child(col)
 	var col2 := CollisionShape3D.new()
 	var shape2 := BoxShape3D.new()
-	shape2.size = Vector3(1.5, 0.55, 2.0)
+	shape2.size = Vector3(1.9, 0.65, 2.4)
 	col2.shape = shape2
-	col2.position = Vector3(0, 0.9, -0.35)
+	col2.position = Vector3(0, 0.85, -0.35)
 	add_child(col2)
 
 
