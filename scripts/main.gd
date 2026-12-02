@@ -180,7 +180,7 @@ func _build_ground() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(2400, 2400)
 	mi.mesh = plane
-	mi.material_override = _mat(Color(0.22, 0.45, 0.2), 1.0)
+	mi.material_override = _mat(Color(0.12, 0.27, 0.07), 1.0)
 	add_child(mi)
 
 
@@ -277,39 +277,66 @@ func _multimesh(mesh: Mesh, mat: Material, xforms: Array[Transform3D]) -> void:
 
 
 func _build_scenery() -> void:
+	# Batch trunks and angular foliage for a fuller landscape without expensive
+	# per-tree nodes. Tapered layers create sharp tree silhouettes, not spheres.
 	var trunks: Array[Transform3D] = []
 	var crowns: Array[Transform3D] = []
-	for i in 160:
+	var rocks: Array[Transform3D] = []
+	for i in 230:
 		var t := _rng.randf() * TAU
-		var inside := _rng.randf() < 0.45
-		var off := -_rng.randf_range(30.0, 90.0) if inside else _rng.randf_range(28.0, 90.0)
+		var inside := _rng.randf() < 0.38
+		var off := -_rng.randf_range(34.0, 105.0) if inside else _rng.randf_range(32.0, 115.0)
 		var p := track_pos(t, off)
-		var s := _rng.randf_range(0.8, 1.6)
-		trunks.append(Transform3D(Basis().scaled(Vector3(s, s, s)), p + Vector3(0, 1.5 * s, 0)))
-		crowns.append(Transform3D(Basis().scaled(Vector3(s, s, s)), p + Vector3(0, 4.2 * s, 0)))
+		var scale := _rng.randf_range(0.85, 1.55)
+		var yaw := _rng.randf_range(0.0, TAU)
+		trunks.append(Transform3D(Basis().rotated(Vector3.UP, yaw).scaled(Vector3(scale, scale, scale)), p + Vector3(0, 1.55 * scale, 0)))
+		for layer in 3:
+			var layer_scale := scale * (1.45 - float(layer) * 0.28)
+			var layer_y := (2.8 + float(layer) * 1.55) * scale
+			var sway := _rng.randf_range(-0.32, 0.32) * scale
+			var crown_basis := Basis().rotated(Vector3.UP, yaw + float(layer) * 0.9).scaled(Vector3(layer_scale, layer_scale * 1.35, layer_scale))
+			crowns.append(Transform3D(crown_basis, p + Vector3(sway, layer_y, -sway * 0.55)))
+	# Low-poly stones sit beyond the road edge to break up the flat horizon.
+	for i in 145:
+		var t := _rng.randf() * TAU
+		var side := -1.0 if _rng.randf() < 0.42 else 1.0
+		var p := track_pos(t, side * _rng.randf_range(22.0, 62.0))
+		var sx := _rng.randf_range(0.45, 1.7)
+		var sy := _rng.randf_range(0.25, 0.8)
+		var sz := _rng.randf_range(0.5, 1.5)
+		var rock_basis := Basis().rotated(Vector3.UP, _rng.randf_range(0.0, TAU)).scaled(Vector3(sx, sy, sz))
+		rocks.append(Transform3D(rock_basis, p + Vector3(0, sy * 0.42, 0)))
+
 	var trunk_mesh := CylinderMesh.new()
-	trunk_mesh.top_radius = 0.25
-	trunk_mesh.bottom_radius = 0.35
-	trunk_mesh.height = 3.0
-	var crown_mesh := SphereMesh.new()
-	crown_mesh.radius = 2.0
-	crown_mesh.height = 4.0
-	crown_mesh.radial_segments = 10
-	crown_mesh.rings = 5
-	# Use the uploaded bark/leaf maps on the offline procedural trees.
+	trunk_mesh.top_radius = 0.22
+	trunk_mesh.bottom_radius = 0.36
+	trunk_mesh.height = 3.1
+	trunk_mesh.radial_segments = 8
+	var crown_mesh := ConeMesh.new()
+	crown_mesh.bottom_radius = 1.0
+	crown_mesh.top_radius = 0.04
+	crown_mesh.height = 2.2
+	crown_mesh.radial_segments = 7
+	crown_mesh.rings = 3
 	var bark := StandardMaterial3D.new()
 	bark.albedo_texture = load("res://Texture/Bark___0.jpg") as Texture2D
-	bark.albedo_color = Color(0.92, 0.86, 0.72)
-	bark.roughness = 0.96
-	bark.uv1_scale = Vector3(1.0, 2.5, 1.0)
+	bark.albedo_color = Color(0.96, 0.94, 0.88)
+	bark.roughness = 1.0
+	bark.uv1_scale = Vector3(1.0, 2.8, 1.0)
 	var foliage := StandardMaterial3D.new()
 	foliage.albedo_texture = load("res://Texture/Oak_Leav.jpg") as Texture2D
-	foliage.albedo_color = Color(0.78, 0.92, 0.72)
+	foliage.albedo_color = Color(0.88, 0.98, 0.80)
 	foliage.roughness = 1.0
-	foliage.uv1_scale = Vector3(2.0, 2.0, 1.0)
+	foliage.uv1_scale = Vector3(1.7, 2.1, 1.7)
+	var rock_mesh := SphereMesh.new()
+	rock_mesh.radius = 1.0
+	rock_mesh.height = 1.6
+	rock_mesh.radial_segments = 6
+	rock_mesh.rings = 3
+	var rock_mat := _mat(Color(0.32, 0.34, 0.31), 1.0)
 	_multimesh(trunk_mesh, bark, trunks)
 	_multimesh(crown_mesh, foliage, crowns)
-
+	_multimesh(rock_mesh, rock_mat, rocks)
 
 ## Crates and parked cars you can smash into (they are real physics objects).
 func _build_obstacles() -> void:
