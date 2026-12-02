@@ -23,14 +23,71 @@ const PAINTS := {
 	"White": Color(0.92, 0.92, 0.92),
 }
 
+const CAR_CATALOG := {
+	"rally": {"name": "Rally Sport", "path": "res://assets/vehicles/user/rally-car-01 (1).glb", "price": 0},
+	"suv": {"name": "SUV", "path": "res://assets/vehicles/user/suv-01.glb", "price": 30000},
+	"pickup": {"name": "Pickup Truck", "path": "res://assets/vehicles/user/pickup-truck-01.glb", "price": 45000},
+	"box_truck": {"name": "Box Truck", "path": "res://assets/vehicles/user/box-truck-01.glb", "price": 60000},
+	"police": {"name": "Police Interceptor", "path": "res://assets/vehicles/police-car-01.glb", "price": 75000},
+}
+const TRACKS := {
+	"oval": "Classic Oval",
+	"mountain": "Mountain Run",
+	"city": "City Junctions",
+	"figure8": "Figure Eight",
+}
+
 var money: int = 20000
 var upgrades := {"engine": 0, "tires": 0, "suspension": 0, "brakes": 0}
 var paint_name: String = "Green"
+var owned_cars: Array[String] = ["rally"]
+var selected_car: String = "rally"
+var track_name: String = "oval"
 
 
 func _ready() -> void:
 	_setup_inputs()
 	load_game()
+
+
+func car_info(car_id: String) -> Dictionary:
+	return CAR_CATALOG.get(car_id, {})
+
+
+func owns_car(car_id: String) -> bool:
+	return owned_cars.has(car_id)
+
+
+func buy_car(car_id: String) -> bool:
+	var info: Dictionary = car_info(car_id)
+	if info.is_empty() or owns_car(car_id):
+		return false
+	var price := int(info.get("price", 0))
+	if money < price:
+		return false
+	money -= price
+	owned_cars.append(car_id)
+	money_changed.emit()
+	garage_changed.emit()
+	save_game()
+	return true
+
+
+func select_car(car_id: String) -> bool:
+	if not owns_car(car_id) or not CAR_CATALOG.has(car_id):
+		return false
+	selected_car = car_id
+	garage_changed.emit()
+	save_game()
+	return true
+
+
+func set_track(track_id: String) -> bool:
+	if not TRACKS.has(track_id):
+		return false
+	track_name = track_id
+	save_game()
+	return true
 
 
 func paint_color() -> Color:
@@ -97,7 +154,7 @@ static func format_ksh(amount: int) -> String:
 func save_game() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"money": money, "upgrades": upgrades, "paint": paint_name}))
+		f.store_string(JSON.stringify({"money": money, "upgrades": upgrades, "paint": paint_name, "owned_cars": owned_cars, "selected_car": selected_car, "track": track_name}))
 
 
 func load_game() -> void:
@@ -111,6 +168,18 @@ func load_game() -> void:
 		return
 	money = int(data.get("money", money))
 	paint_name = str(data.get("paint", paint_name))
+	owned_cars.clear()
+	owned_cars.append("rally")
+	var saved_cars = data.get("owned_cars", [])
+	if saved_cars is Array:
+		for car_id in saved_cars:
+			var id := str(car_id)
+			if CAR_CATALOG.has(id) and not owned_cars.has(id):
+				owned_cars.append(id)
+	var requested_car := str(data.get("selected_car", "rally"))
+	selected_car = requested_car if owned_cars.has(requested_car) else "rally"
+	var requested_track := str(data.get("track", "oval"))
+	track_name = requested_track if TRACKS.has(requested_track) else "oval"
 	var saved: Dictionary = data.get("upgrades", {})
 	for k in upgrades.keys():
 		upgrades[k] = clampi(int(saved.get(k, 0)), 0, MAX_LEVEL)

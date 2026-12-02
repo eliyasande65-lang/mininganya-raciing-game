@@ -10,6 +10,11 @@ const TRACK_B := 200.0        # half-depth of the oval
 const ROAD_W := 16.0
 const SEGMENTS := 96
 const WALL_OFFSET := 15.0
+const PARKED_MODEL_PATHS := [
+	"res://assets/vehicles/opponentsrandomcars/suv-01.glb",
+	"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",
+	"res://assets/vehicles/opponentsrandomcars/box-truck-01.glb"
+]
 
 const BASE_PRIZE := 15000     # KSh for finishing a lap
 const BONUS_PER_SECOND := 400 # KSh per second faster than PAR_TIME
@@ -28,10 +33,13 @@ var last_safe_xform: Transform3D
 var _cam_dir := Vector3.FORWARD
 var _shake := 0.0
 var _rng := RandomNumberGenerator.new()
+var _route_points: Array[Vector3] = []
+var _parked_model_index := 0
 
 
 func _ready() -> void:
 	_rng.seed = 2026
+	_route_points = _make_route_points()
 	_build_environment()
 	_build_ground()
 	_build_road()
@@ -47,12 +55,62 @@ func _ready() -> void:
 
 
 # ------------------------------------------------------------ track maths --
+func _make_route_points() -> Array[Vector3]:
+	var points: Array[Vector3] = []
+	match GameData.track_name:
+		"mountain":
+			points = [
+				Vector3(-220, 0, -130), Vector3(-165, 0, -190), Vector3(-35, 0, -155),
+				Vector3(70, 0, -205), Vector3(190, 0, -155), Vector3(235, 0, -45),
+				Vector3(145, 0, 15), Vector3(220, 0, 135), Vector3(90, 0, 195),
+				Vector3(-60, 0, 145), Vector3(-205, 0, 175), Vector3(-240, 0, 35)
+			]
+		"city":
+			points = [
+				Vector3(-230, 0, -160), Vector3(-85, 0, -160), Vector3(-25, 0, -85),
+				Vector3(105, 0, -160), Vector3(220, 0, -125), Vector3(220, 0, 80),
+				Vector3(130, 0, 155), Vector3(0, 0, 155), Vector3(-90, 0, 75),
+				Vector3(-230, 0, 115), Vector3(-230, 0, -20), Vector3(-105, 0, -20)
+			]
+		"figure8":
+			points = [
+				Vector3(-220, 0, 0), Vector3(-145, 0, -145), Vector3(0, 0, 0),
+				Vector3(145, 0, -145), Vector3(220, 0, 0), Vector3(145, 0, 145),
+				Vector3(0, 0, 0), Vector3(-145, 0, 145)
+			]
+	return points
+
+
+func _sample_route_raw(t: float) -> Vector3:
+	if _route_points.is_empty():
+		return Vector3(TRACK_A * cos(t), 0.0, TRACK_B * sin(t))
+	var count := _route_points.size()
+	var u := fposmod(t, TAU) / TAU * float(count)
+	var index := floori(u)
+	var blend := u - float(index)
+	var p0 := _route_points[(index - 1 + count) % count]
+	var p1 := _route_points[index % count]
+	var p2 := _route_points[(index + 1) % count]
+	var p3 := _route_points[(index + 2) % count]
+	var blend2 := blend * blend
+	var blend3 := blend2 * blend
+	return 0.5 * ((2.0 * p1) + (-p0 + p2) * blend + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * blend2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * blend3)
+
+
 func track_pos(t: float, off: float = 0.0) -> Vector3:
-	return Vector3((TRACK_A + off) * cos(t), 0.0, (TRACK_B + off) * sin(t))
+	if _route_points.is_empty():
+		return Vector3((TRACK_A + off) * cos(t), 0.0, (TRACK_B + off) * sin(t))
+	var center := _sample_route_raw(t)
+	if absf(off) > 0.001:
+		center += track_tangent(t).cross(Vector3.UP).normalized() * off
+	return center
 
 
 func track_tangent(t: float) -> Vector3:
-	return Vector3(-TRACK_A * sin(t), 0.0, TRACK_B * cos(t)).normalized()
+	if _route_points.is_empty():
+		return Vector3(-TRACK_A * sin(t), 0.0, TRACK_B * cos(t)).normalized()
+	var step := 0.001
+	return (_sample_route_raw(t + step) - _sample_route_raw(t - step)).normalized()
 
 
 ## A transform that sits on the track with its +Z (car forward) along the road.
@@ -196,6 +254,7 @@ func _build_walls() -> void:
 		mi.mesh = bm
 		mi.material_override = wall_mat_a if i % 2 == 0 else wall_mat_b
 		mi.transform = xf
+		mi.set_meta("track_wall_segment", i)
 		add_child(mi)
 
 
@@ -254,7 +313,7 @@ func _build_obstacles() -> void:
 	var car_ts := [0.7, 1.7, 2.7, 3.7, 4.9, 5.9]
 	for k in car_ts.size():
 		var side := -1.0 if k % 2 == 0 else 1.0
-		var xf := track_xform(car_ts[k], side * 5.5, 0.9)
+		var xf := track_xform(car_ts[k], side * 5.5, 0.0)
 		_make_parked_car(xf, colors[k])
 
 
@@ -276,30 +335,50 @@ func _make_crate(pos: Vector3, basis: Basis, mat: Material) -> void:
 	rb.global_transform = Transform3D(basis, pos)
 
 
-func _make_parked_car(xf: Transform3D, color: Color) -> void:
+func _make_parked_car(xf: Transform3D, _color: Color) -> void:
 	var rb := RigidBody3D.new()
 	rb.mass = 700.0
 	var cs := CollisionShape3D.new()
 	var sh := BoxShape3D.new()
-	sh.size = Vector3(1.8, 1.0, 4.2)
+	sh.size = Vector3(2.0, 1.1, 4.5)
 	cs.shape = sh
+	cs.position.y = 0.55
 	rb.add_child(cs)
-	var body := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(1.8, 0.6, 4.2)
-	body.mesh = bm
-	body.material_override = _mat(color, 0.3, 0.5)
-	body.position = Vector3(0, -0.15, 0)
-	rb.add_child(body)
-	var cabin := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(1.5, 0.5, 2.0)
-	cabin.mesh = cm
-	cabin.material_override = _mat(Color(0.08, 0.1, 0.15), 0.1, 0.8)
-	cabin.position = Vector3(0, 0.4, -0.3)
-	rb.add_child(cabin)
+
+	var model_path: String = PARKED_MODEL_PATHS[_parked_model_index % PARKED_MODEL_PATHS.size()]
+	_parked_model_index += 1
+	var packed := ResourceLoader.load(model_path) as PackedScene
+	if packed != null:
+		var model := packed.instantiate() as Node3D
+		if model != null:
+			model.name = "ParkedImportedVehicle"
+			rb.add_child(model)
+			var bounds := _measure_vehicle_bounds(model, Transform3D.IDENTITY)
+			if bounds.size.length() > 0.01:
+				var fit := minf(4.2 / maxf(bounds.size.z, 0.01), 1.9 / maxf(bounds.size.x, 0.01))
+				fit = minf(fit, 1.8 / maxf(bounds.size.y, 0.01))
+				model.scale = Vector3.ONE * fit
+				model.position.y = -bounds.position.y * fit + 0.05
+	else:
+		push_warning("Could not load parked vehicle model: " + model_path)
 	add_child(rb)
 	rb.global_transform = xf
+
+
+func _measure_vehicle_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
+	var combined := AABB()
+	var found := false
+	var node_xform := parent_xform * node.transform
+	if node is MeshInstance3D and node.mesh != null:
+		combined = node.mesh.get_aabb() * node_xform
+		found = true
+	for child in node.get_children():
+		if child is Node3D:
+			var child_bounds := _measure_vehicle_bounds(child, node_xform)
+			if child_bounds.size.length() > 0.001:
+				combined = combined.merge(child_bounds) if found else child_bounds
+				found = true
+	return combined if found else AABB()
 
 
 func _build_gates() -> void:

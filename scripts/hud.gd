@@ -31,6 +31,7 @@ var _balance_label: Label
 var _upgrade_buttons := {}         # key -> Button
 var _repair_btn: Button
 var _paint_buttons := {}           # name -> Button
+var _car_buttons := {}              # car id -> dealership Button
 var _damage := 0.0
 
 
@@ -221,8 +222,8 @@ func _build_garage() -> void:
 	_garage.anchor_bottom = 0.5
 	_garage.offset_left = -330
 	_garage.offset_right = 330
-	_garage.offset_top = -300
-	_garage.offset_bottom = 300
+	_garage.offset_top = -350
+	_garage.offset_bottom = 350
 	_garage.visible = false
 	_root.add_child(_garage)
 
@@ -236,6 +237,22 @@ func _build_garage() -> void:
 	_balance_label = _label("", 24)
 	_balance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(_balance_label)
+
+	var dealer_title := _label("CAR DEALER  ·  BUY / SELECT", 20, Color(0.8, 0.8, 0.9))
+	dealer_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(dealer_title)
+	var dealer_grid := GridContainer.new()
+	dealer_grid.columns = 2
+	dealer_grid.add_theme_constant_override("h_separation", 8)
+	dealer_grid.add_theme_constant_override("v_separation", 6)
+	vb.add_child(dealer_grid)
+	for car_id in GameData.CAR_CATALOG.keys():
+		var car_button := _button("", 17)
+		car_button.custom_minimum_size = Vector2(290, 58)
+		car_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		car_button.pressed.connect(_on_car_button_pressed.bind(car_id))
+		dealer_grid.add_child(car_button)
+		_car_buttons[car_id] = car_button
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -276,6 +293,21 @@ func _build_garage() -> void:
 	vb.add_child(close)
 
 
+func _on_car_button_pressed(car_id: String) -> void:
+	if GameData.owns_car(car_id):
+		if not GameData.select_car(car_id):
+			return
+	else:
+		if not GameData.buy_car(car_id):
+			refresh_garage()
+			return
+		GameData.select_car(car_id)
+	# The imported model is instantiated when the vehicle node is created.
+	# Reload after purchase/selection so the new visual is active immediately.
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
 func toggle_garage() -> void:
 	_garage.visible = not _garage.visible
 	_garage_btn.text = "CLOSE" if _garage.visible else "GARAGE"
@@ -289,6 +321,20 @@ func refresh_garage() -> void:
 	if _balance_label == null:
 		return
 	_balance_label.text = "Balance: " + GameData.format_ksh(GameData.money)
+	for car_id in _car_buttons.keys():
+		var cb: Button = _car_buttons[car_id]
+		var info: Dictionary = GameData.car_info(car_id)
+		var car_name := str(info.get("name", car_id))
+		var price := int(info.get("price", 0))
+		if GameData.selected_car == car_id:
+			cb.text = car_name + "\nSELECTED"
+			cb.disabled = true
+		elif GameData.owns_car(car_id):
+			cb.text = car_name + "\nSELECT"
+			cb.disabled = false
+		else:
+			cb.text = car_name + "\nBUY  " + GameData.format_ksh(price)
+			cb.disabled = GameData.money < price
 	for key in _upgrade_buttons.keys():
 		var b: Button = _upgrade_buttons[key]
 		var lvl: int = GameData.level(key)

@@ -25,6 +25,7 @@ var _engine_mult := 1.0
 var _top_speed := BASE_TOP_SPEED
 var _brake_force := BASE_BRAKE
 var _body_mat: StandardMaterial3D
+var _visual_root: Node3D
 var _wheels: Array[VehicleWheel3D] = []
 var _prev_velocity := Vector3.ZERO
 var _smoke: CPUParticles3D
@@ -64,61 +65,12 @@ func _build_body() -> void:
 	_body_mat.metallic = 0.6
 	_body_mat.roughness = 0.3
 
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.08, 0.12, 0.18)
-	glass.metallic = 0.9
-	glass.roughness = 0.1
+	_visual_root = Node3D.new()
+	_visual_root.name = "ImportedCarVisual"
+	add_child(_visual_root)
+	_load_selected_car_model()
 
-	var rear_light := StandardMaterial3D.new()
-	rear_light.albedo_color = Color(1, 0.05, 0.05)
-	rear_light.emission_enabled = true
-	rear_light.emission = Color(1, 0, 0)
-	rear_light.emission_energy_multiplier = 2.0
-
-	var head_light := StandardMaterial3D.new()
-	head_light.albedo_color = Color(1, 1, 0.8)
-	head_light.emission_enabled = true
-	head_light.emission = Color(1, 0.95, 0.7)
-	head_light.emission_energy_multiplier = 2.5
-
-	# lower body, cabin, hood stripe
-	_box(Vector3(1.8, 0.55, 4.2), Vector3(0, 0.35, 0), _body_mat)
-	_box(Vector3(1.55, 0.5, 2.0), Vector3(0, 0.88, -0.35), glass)
-	_box(Vector3(1.5, 0.08, 1.9), Vector3(0, 1.14, -0.35), _body_mat)
-	# lights (front is +Z)
-	_box(Vector3(0.4, 0.15, 0.08), Vector3(-0.65, 0.45, 2.12), head_light)
-	_box(Vector3(0.4, 0.15, 0.08), Vector3(0.65, 0.45, 2.12), head_light)
-	_box(Vector3(0.4, 0.15, 0.08), Vector3(-0.65, 0.5, -2.12), rear_light)
-	_box(Vector3(0.4, 0.15, 0.08), Vector3(0.65, 0.5, -2.12), rear_light)
-
-	# Extra bodywork details make the simple collision car read more like a road car.
-	var windshield := _box(Vector3(1.28, 0.045, 0.62), Vector3(0, 0.83, 0.52), glass)
-	windshield.rotation.x = -0.48
-	var rear_glass := _box(Vector3(1.24, 0.045, 0.52), Vector3(0, 0.82, -1.15), glass)
-	rear_glass.rotation.x = 0.48
-	for side in [-1.0, 1.0]:
-		var side_window := _box(Vector3(0.045, 0.28, 1.1), Vector3(side * 0.785, 0.9, -0.38), glass)
-		var mirror := MeshInstance3D.new()
-		var mirror_mesh := SphereMesh.new()
-		mirror_mesh.radius = 0.16
-		mirror_mesh.height = 0.2
-		mirror.mesh = mirror_mesh
-		mirror.material_override = _body_mat
-		mirror.scale = Vector3(0.8, 0.65, 1.0)
-		mirror.position = Vector3(side * 1.0, 0.78, 0.55)
-		add_child(mirror)
-		_box(Vector3(0.12, 0.18, 2.7), Vector3(side * 0.88, 0.15, 0), _body_mat)
-	# Front grille, lower bumper and rear diffuser.
-	var grille_mat := StandardMaterial3D.new()
-	grille_mat.albedo_color = Color(0.018, 0.025, 0.03)
-	grille_mat.roughness = 0.7
-	_box(Vector3(0.78, 0.2, 0.06), Vector3(0, 0.29, 2.14), grille_mat)
-	_box(Vector3(1.65, 0.16, 0.18), Vector3(0, 0.18, 2.12), _body_mat)
-	_box(Vector3(1.6, 0.14, 0.16), Vector3(0, 0.18, -2.12), _body_mat)
-	# A low rear lip and brake-light strip.
-	_box(Vector3(1.72, 0.1, 0.24), Vector3(0, 0.72, -1.95), _body_mat)
-	_box(Vector3(1.0, 0.055, 0.04), Vector3(0, 0.57, -2.17), rear_light)
-
+	# Keep simple, stable collision hulls independent from the detailed visual.
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(1.8, 0.55, 4.2)
@@ -133,18 +85,75 @@ func _build_body() -> void:
 	add_child(col2)
 
 
-func _build_wheels() -> void:
-	var tyre_mat := StandardMaterial3D.new()
-	tyre_mat.albedo_color = Color(0.05, 0.05, 0.05)
-	tyre_mat.roughness = 0.9
-	var rim_mat := StandardMaterial3D.new()
-	rim_mat.albedo_color = Color(0.75, 0.75, 0.8)
-	rim_mat.metallic = 0.9
-	rim_mat.roughness = 0.25
+func _load_selected_car_model() -> void:
+	var info: Dictionary = GameData.car_info(GameData.selected_car)
+	var model_path := str(info.get("path", ""))
+	var packed := ResourceLoader.load(model_path) as PackedScene
+	if packed == null:
+		push_warning("Could not load selected car model: " + model_path)
+		return
+	var model := packed.instantiate() as Node3D
+	if model == null:
+		push_warning("Selected car model is not a Node3D: " + model_path)
+		return
+	model.name = "CarModel"
+	# Imported vehicle assets already face this game's local +Z forward axis.
+	_visual_root.add_child(model)
+	_apply_model_paint(model)
+	var bounds := _measure_model_bounds(model, Transform3D.IDENTITY)
+	if bounds.size.length() < 0.01:
+		model.scale = Vector3.ONE * 0.5
+		model.position.y = 0.1
+		return
+	var fit := minf(4.2 / maxf(bounds.size.z, 0.01), 1.8 / maxf(bounds.size.x, 0.01))
+	fit = minf(fit, 1.55 / maxf(bounds.size.y, 0.01))
+	model.scale = Vector3.ONE * fit
+	model.position.y = -bounds.position.y * fit + 0.08
 
+
+func _measure_model_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
+	var combined := AABB()
+	var found := false
+	var node_xform := parent_xform * node.transform
+	if node is MeshInstance3D and node.mesh != null:
+		combined = node.mesh.get_aabb() * node_xform
+		found = true
+	for child in node.get_children():
+		if child is Node3D:
+			var child_bounds := _measure_model_bounds(child, node_xform)
+			if child_bounds.size.length() > 0.001:
+				combined = combined.merge(child_bounds) if found else child_bounds
+				found = true
+	return combined if found else AABB()
+
+
+func _apply_model_paint(node: Node) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		var mesh_instance := node as MeshInstance3D
+		for surface in mesh_instance.mesh.get_surface_count():
+			var source: Material = mesh_instance.get_surface_override_material(surface)
+			if source == null:
+				source = mesh_instance.mesh.surface_get_material(surface)
+			var surface_name: String = mesh_instance.mesh.get_surface_name(surface).to_lower()
+			if source != null:
+				surface_name += " " + source.resource_name.to_lower()
+			if not surface_name.contains("paint"):
+				continue
+			if source is StandardMaterial3D:
+				var painted := (source as StandardMaterial3D).duplicate() as StandardMaterial3D
+				var burnt := Color(0.12, 0.08, 0.06)
+				painted.albedo_color = _paint.lerp(burnt, clampf(damage / 100.0, 0.0, 1.0) * 0.8)
+				mesh_instance.set_surface_override_material(surface, painted)
+	for child in node.get_children():
+		_apply_model_paint(child)
+
+
+func _build_wheels() -> void:
+	# VehicleWheel3D nodes provide suspension and traction. The imported GLB
+	# supplies the visible tyre/rim geometry, so no duplicate cylinder wheels.
 	var spots := [
-		Vector3(-0.92, 0.0, 1.35), Vector3(0.92, 0.0, 1.35),     # front
-		Vector3(-0.92, 0.0, -1.35), Vector3(0.92, 0.0, -1.35),   # rear
+		Vector3(-0.92, 0.0, 1.35), Vector3(0.92, 0.0, 1.35),
+		Vector3(-0.92, 0.0, -1.35), Vector3(0.92, 0.0, -1.35),
 	]
 	for i in spots.size():
 		var w := VehicleWheel3D.new()
@@ -156,29 +165,9 @@ func _build_wheels() -> void:
 		w.damping_compression = 0.85
 		w.damping_relaxation = 1.0
 		w.use_as_steering = i < 2
-		w.use_as_traction = true      # all-wheel drive: strong, simple, easy to control
+		w.use_as_traction = true
 		add_child(w)
 		_wheels.append(w)
-
-		var tyre := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.38
-		cm.bottom_radius = 0.38
-		cm.height = 0.3
-		tyre.mesh = cm
-		tyre.material_override = tyre_mat
-		tyre.rotation_degrees = Vector3(0, 0, 90)
-		w.add_child(tyre)
-
-		var rim := MeshInstance3D.new()
-		var rm := CylinderMesh.new()
-		rm.top_radius = 0.22
-		rm.bottom_radius = 0.22
-		rm.height = 0.32
-		rim.mesh = rm
-		rim.material_override = rim_mat
-		rim.rotation_degrees = Vector3(0, 0, 90)
-		w.add_child(rim)
 
 
 func _build_smoke() -> void:
@@ -236,7 +225,10 @@ func _update_look() -> void:
 	# Damage darkens and "burns" the paint.
 	var burnt := Color(0.12, 0.08, 0.06)
 	_body_mat.albedo_color = _paint.lerp(burnt, clampf(damage / 100.0, 0.0, 1.0) * 0.8)
-	_smoke.emitting = damage > 55.0
+	if is_instance_valid(_visual_root):
+		_apply_model_paint(_visual_root)
+	if is_instance_valid(_smoke):
+		_smoke.emitting = damage > 55.0
 
 
 func repair() -> void:
