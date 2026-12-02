@@ -18,6 +18,7 @@ var _camera_distance := 10.0
 var _settings_panel: PanelContainer
 var _volume_slider: HSlider
 var _distance_slider: HSlider
+var _track_option: OptionButton
 var _volume_label: Label
 var _distance_label: Label
 var _race_state := 0 # 0 waiting for grid, 1 countdown, 2 race running
@@ -398,8 +399,8 @@ func _build_settings_ui() -> void:
 	_settings_panel.anchor_bottom = 0.5
 	_settings_panel.offset_left = -280
 	_settings_panel.offset_right = 280
-	_settings_panel.offset_top = -190
-	_settings_panel.offset_bottom = 190
+	_settings_panel.offset_top = -240
+	_settings_panel.offset_bottom = 240
 	_settings_panel.visible = false
 	_settings_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(_settings_panel)
@@ -411,6 +412,22 @@ func _build_settings_ui() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 30)
 	vb.add_child(title)
+	var track_label := Label.new()
+	track_label.text = "Choose circuit (reloads race)"
+	track_label.add_theme_font_size_override("font_size", 18)
+	vb.add_child(track_label)
+	_track_option = OptionButton.new()
+	_track_option.custom_minimum_size.y = 44
+	var selected_index := 0
+	for track_id in GameData.TRACKS.keys():
+		var option_index := _track_option.item_count
+		_track_option.add_item(str(GameData.TRACKS[track_id]))
+		_track_option.set_item_metadata(option_index, track_id)
+		if track_id == GameData.track_name:
+			selected_index = option_index
+	_track_option.select(selected_index)
+	_track_option.item_selected.connect(_on_track_selected)
+	vb.add_child(_track_option)
 	_volume_label = Label.new()
 	vb.add_child(_volume_label)
 	_volume_slider = HSlider.new()
@@ -435,6 +452,15 @@ func _build_settings_ui() -> void:
 	close.pressed.connect(_toggle_settings)
 	vb.add_child(close)
 	_update_setting_labels()
+
+
+func _on_track_selected(index: int) -> void:
+	if _track_option == null:
+		return
+	var track_id := str(_track_option.get_item_metadata(index))
+	if GameData.set_track(track_id):
+		get_tree().paused = false
+		get_tree().reload_current_scene()
 
 
 func _toggle_settings() -> void:
