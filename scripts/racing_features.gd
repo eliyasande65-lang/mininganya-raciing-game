@@ -468,6 +468,11 @@ func _build_settings_ui() -> void:
 	_track_option.select(selected_index)
 	_track_option.item_selected.connect(_on_track_selected)
 	vb.add_child(_track_option)
+	var garage_button := Button.new()
+	garage_button.text = "OPEN GARAGE / CAR DEALER"
+	garage_button.custom_minimum_size.y = 48
+	garage_button.pressed.connect(_open_garage_from_settings)
+	vb.add_child(garage_button)
 	_volume_label = Label.new()
 	vb.add_child(_volume_label)
 	_volume_slider = HSlider.new()
@@ -492,6 +497,12 @@ func _build_settings_ui() -> void:
 	close.pressed.connect(_toggle_settings)
 	vb.add_child(close)
 	_update_setting_labels()
+
+
+func _open_garage_from_settings() -> void:
+	_settings_panel.visible = false
+	if is_instance_valid(main.hud):
+		main.hud.toggle_garage()
 
 
 func _on_track_selected(index: int) -> void:
