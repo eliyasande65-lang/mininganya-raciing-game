@@ -24,11 +24,9 @@ const PAINTS := {
 }
 
 const CAR_CATALOG := {
-	"rally": {"name": "Rally Sport", "path": "res://assets/vehicles/user/rally-car-01 (1).glb", "price": 0},
-	"suv": {"name": "SUV", "path": "res://assets/vehicles/user/suv-01.glb", "price": 30000},
-	"pickup": {"name": "Pickup Truck", "path": "res://assets/vehicles/user/pickup-truck-01.glb", "price": 45000},
-	"box_truck": {"name": "Box Truck", "path": "res://assets/vehicles/user/box-truck-01.glb", "price": 60000},
-	"police": {"name": "Police Interceptor", "path": "res://assets/vehicles/police-car-01.glb", "price": 75000},
+	"ferrari": {"name": "Ferrari 288 GTO", "path": "res://assets/vehicles/user/1985_ferrari_288_gto.glb", "price": 0},
+	"land_rover": {"name": "Land Rover Evoque", "path": "res://assets/vehicles/user/2023_land_rover_range_rover_evoque.glb", "price": 30000},
+	"volkswagen": {"name": "Volkswagen Jetta GLI", "path": "res://assets/vehicles/user/2025_volkswagen_jetta_gli.glb", "price": 45000},
 }
 const TRACKS := {
 	"oval": "Classic Oval",
@@ -40,8 +38,8 @@ const TRACKS := {
 var money: int = 20000
 var upgrades := {"engine": 0, "tires": 0, "suspension": 0, "brakes": 0}
 var paint_name: String = "Green"
-var owned_cars: Array[String] = ["rally"]
-var selected_car: String = "rally"
+var owned_cars: Array[String] = ["ferrari"]
+var selected_car: String = "ferrari"
 var track_name: String = "oval"
 
 
@@ -169,15 +167,15 @@ func load_game() -> void:
 	money = int(data.get("money", money))
 	paint_name = str(data.get("paint", paint_name))
 	owned_cars.clear()
-	owned_cars.append("rally")
+	owned_cars.append("ferrari")
 	var saved_cars = data.get("owned_cars", [])
 	if saved_cars is Array:
 		for car_id in saved_cars:
 			var id := str(car_id)
 			if CAR_CATALOG.has(id) and not owned_cars.has(id):
 				owned_cars.append(id)
-	var requested_car := str(data.get("selected_car", "rally"))
-	selected_car = requested_car if owned_cars.has(requested_car) else "rally"
+	var requested_car := str(data.get("selected_car", "ferrari"))
+	selected_car = requested_car if owned_cars.has(requested_car) else "ferrari"
 	var requested_track := str(data.get("track", "oval"))
 	track_name = requested_track if TRACKS.has(requested_track) else "oval"
 	var saved: Dictionary = data.get("upgrades", {})

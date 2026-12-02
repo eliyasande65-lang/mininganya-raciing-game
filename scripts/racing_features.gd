@@ -8,10 +8,9 @@ const TRACK_B := 200.0
 const ROAD_W := 16.0
 const AI_COUNT := 7
 const OPPONENT_MODEL_PATHS := [
-	"res://assets/vehicles/opponentsrandomcars/suv-01.glb",
-	"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",
-	"res://assets/vehicles/opponentsrandomcars/box-truck-01.glb",
-	"res://assets/vehicles/police-car-01.glb",
+	"res://assets/vehicles/user/1985_ferrari_288_gto.glb",
+	"res://assets/vehicles/user/2023_land_rover_range_rover_evoque.glb",
+	"res://assets/vehicles/user/2025_volkswagen_jetta_gli.glb",
 ]
 const GRID_T := PI * 0.5 - 0.05
 
@@ -26,7 +25,7 @@ var _player_progress := 0.0
 var _player_last_t := GRID_T
 var _player_progress_initialized := false
 var _settings_backdrop: ColorRect
-var _volume := 0.72
+var _volume := 0.86
 var _camera_distance := 7.5
 var _settings_panel: PanelContainer
 var _volume_slider: HSlider
@@ -72,7 +71,7 @@ func _initialize_features() -> void:
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://race_settings.cfg") == OK:
-		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.72)), 0.0, 1.0)
+		_volume = clampf(float(cfg.get_value("audio", "engine_volume", 0.86)), 0.0, 1.0)
 		var saved_distance := float(cfg.get_value("camera", "follow_distance", 4.4))
 		# Old versions stored 7.5–18 m, which would keep the new close camera far away.
 		if saved_distance > 6.5:
@@ -131,7 +130,7 @@ func _update_engine_audio(delta: float) -> void:
 	samples.resize(frames)
 	var start_frequency := _engine_frequency
 	var start_gain := _engine_gain
-	var end_gain := minf(0.24, _engine_level * 0.22)
+	var end_gain := minf(0.36, _engine_level * 0.36)
 	for i in frames:
 		var blend: float = float(i + 1) / float(frames)
 		var frequency := lerpf(start_frequency, target_frequency, blend)
@@ -493,58 +492,21 @@ func _add_top_triangle(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> v
 
 
 func _apply_grass_visual() -> void:
-	# Procedural detailed grass shading over the existing large terrain plane.
-	# It stays offline and avoids a stretched single-color ground.
-	var grass_shader := Shader.new()
-	grass_shader.code = """
-shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
-varying vec3 world_position;
-
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-float noise2(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-void vertex() {
-	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-void fragment() {
-	vec2 p = world_position.xz;
-	float broad = noise2(p * 0.055);
-	float mid = noise2(p * 0.42);
-	float fine = noise2(p * 2.6);
-	vec3 grass = mix(vec3(0.075, 0.19, 0.045), vec3(0.24, 0.39, 0.085), broad);
-	grass = mix(grass, vec3(0.31, 0.43, 0.13), mid * 0.28);
-	grass *= 0.82 + fine * 0.34;
-
-	vec2 cell = floor(p * 1.75);
-	vec2 local = fract(p * 1.75);
-	float rnd = hash21(cell);
-	float blade_x = 0.5 + (rnd - 0.5) * 0.34 + sin(rnd * 6.283) * (local.y - 0.5) * 0.16;
-	float blade = smoothstep(0.055, 0.0, abs(local.x - blade_x));
-	blade *= smoothstep(0.98, 0.15, local.y);
-	float blade_color = hash21(cell + 17.7);
-	vec3 blade_tint = mix(vec3(0.12, 0.28, 0.045), vec3(0.34, 0.49, 0.14), blade_color);
-	grass = mix(grass, blade_tint, blade * 0.7);
-
-	ALBEDO = grass;
-	ROUGHNESS = 1.0;
-}
-"""
+	# Use the user's uploaded seamless grass-and-dirt JPEG directly.
+	# This replaces the previous procedural ground shader entirely.
+	var texture := load("res://Texture/patchy-grass-and-dirt-2k.jpg") as Texture2D
+	if texture == null:
+		push_warning("Grass texture not found: res://Texture/patchy-grass-and-dirt-2k.jpg")
+		return
 	for child in main.get_children():
 		if child is MeshInstance3D and child.mesh is PlaneMesh:
 			var plane := child.mesh as PlaneMesh
 			if plane.size.x >= 1000.0 and plane.size.y >= 1000.0:
-				var material := ShaderMaterial.new()
-				material.shader = grass_shader
+				var material := StandardMaterial3D.new()
+				material.albedo_texture = texture
+				material.roughness = 1.0
+				material.uv1_scale = Vector3(130.0, 130.0, 1.0)
+				material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 				child.material_override = material
 				break
 
@@ -552,6 +514,7 @@ void fragment() {
 func _build_settings_ui() -> void:
 	var ui_layer := CanvasLayer.new()
 	ui_layer.layer = 20
+	ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(ui_layer)
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -559,8 +522,12 @@ func _build_settings_ui() -> void:
 	ui_layer.add_child(root)
 	var button := Button.new()
 	button.text = "⚙  SETTINGS"
-	button.position = Vector2(-166, 16)
-	button.size = Vector2(150, 54)
+	button.anchor_left = 1.0
+	button.anchor_right = 1.0
+	button.offset_left = -166
+	button.offset_right = -16
+	button.offset_top = 16
+	button.offset_bottom = 70
 	button.add_theme_font_size_override("font_size", 18)
 	var settings_button_style := StyleBoxFlat.new()
 	settings_button_style.bg_color = Color(0.055, 0.065, 0.10, 0.92)
@@ -570,21 +537,20 @@ func _build_settings_ui() -> void:
 	button.add_theme_stylebox_override("normal", settings_button_style)
 	button.add_theme_stylebox_override("hover", settings_button_style)
 	button.add_theme_stylebox_override("pressed", settings_button_style)
-	button.anchor_left = 1.0
-	button.anchor_right = 1.0
 	button.add_theme_font_size_override("font_size", 20)
 	button.pressed.connect(_toggle_settings)
 	root.add_child(button)
 
 	_settings_panel = PanelContainer.new()
-	_settings_panel.anchor_left = 0.5
-	_settings_panel.anchor_right = 0.5
-	_settings_panel.anchor_top = 0.5
-	_settings_panel.anchor_bottom = 0.5
-	_settings_panel.offset_left = -300
-	_settings_panel.offset_right = 300
-	_settings_panel.offset_top = -260
-	_settings_panel.offset_bottom = 260
+	# Fill most of the screen on both portrait and landscape phones.
+	_settings_panel.anchor_left = 0.04
+	_settings_panel.anchor_right = 0.96
+	_settings_panel.anchor_top = 0.04
+	_settings_panel.anchor_bottom = 0.96
+	_settings_panel.offset_left = 0
+	_settings_panel.offset_right = 0
+	_settings_panel.offset_top = 0
+	_settings_panel.offset_bottom = 0
 	_settings_panel.visible = false
 	_settings_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	var panel_style := StyleBoxFlat.new()
@@ -607,12 +573,17 @@ func _build_settings_ui() -> void:
 	_settings_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(_settings_backdrop)
 	_settings_panel.move_to_front()
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_settings_panel.add_child(scroll)
 	var margins := MarginContainer.new()
+	margins.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margins.add_theme_constant_override("margin_left", 12)
 	margins.add_theme_constant_override("margin_right", 12)
 	margins.add_theme_constant_override("margin_top", 8)
 	margins.add_theme_constant_override("margin_bottom", 8)
-	_settings_panel.add_child(margins)
+	scroll.add_child(margins)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 12)
 	margins.add_child(vb)

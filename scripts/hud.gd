@@ -229,20 +229,36 @@ func _set_zone_look(r: Panel, is_pressed: bool) -> void:
 func _build_garage() -> void:
 	_garage = PanelContainer.new()
 	_garage.add_theme_stylebox_override("panel", _style(Color(NAVY, 0.96), GREEN, 16, 3))
-	_garage.anchor_left = 0.5
-	_garage.anchor_right = 0.5
-	_garage.anchor_top = 0.5
-	_garage.anchor_bottom = 0.5
-	_garage.offset_left = -330
-	_garage.offset_right = 330
-	_garage.offset_top = -350
-	_garage.offset_bottom = 350
+	# Responsive full-screen garage: a pinned resume button stays reachable
+	# on short phone displays while the dealership/upgrades scroll underneath.
+	_garage.anchor_left = 0.025
+	_garage.anchor_right = 0.975
+	_garage.anchor_top = 0.035
+	_garage.anchor_bottom = 0.965
+	_garage.offset_left = 0
+	_garage.offset_right = 0
+	_garage.offset_top = 0
+	_garage.offset_bottom = 0
 	_garage.visible = false
 	_root.add_child(_garage)
 
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 8)
+	_garage.add_child(outer)
+	var pinned_close := _button("RESUME RACE  ✕", 22)
+	pinned_close.custom_minimum_size.y = 54
+	pinned_close.pressed.connect(toggle_garage)
+	outer.add_child(pinned_close)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
+
 	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_theme_constant_override("separation", 8)
-	_garage.add_child(vb)
+	scroll.add_child(vb)
 
 	var title := _label("GARAGE", 38, GREEN)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -255,26 +271,26 @@ func _build_garage() -> void:
 	dealer_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(dealer_title)
 	var dealer_grid := GridContainer.new()
-	dealer_grid.columns = 2
+	dealer_grid.columns = 1
 	dealer_grid.add_theme_constant_override("h_separation", 8)
 	dealer_grid.add_theme_constant_override("v_separation", 6)
 	vb.add_child(dealer_grid)
 	for car_id in GameData.CAR_CATALOG.keys():
 		var car_button := _button("", 17)
-		car_button.custom_minimum_size = Vector2(290, 58)
+		car_button.custom_minimum_size = Vector2(220, 58)
 		car_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		car_button.pressed.connect(_on_car_button_pressed.bind(car_id))
 		dealer_grid.add_child(car_button)
 		_car_buttons[car_id] = car_button
 
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 1
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	vb.add_child(grid)
 	for key in GameData.UPGRADE_NAMES.keys():
 		var b := _button("", 20)
-		b.custom_minimum_size = Vector2(300, 72)
+		b.custom_minimum_size = Vector2(220, 72)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func(): GameData.buy_upgrade(key))
 		grid.add_child(b)
@@ -300,10 +316,6 @@ func _build_garage() -> void:
 		paints.add_child(pb)
 		_paint_buttons[pname] = pb
 
-	var close := _button("RESUME RACE", 26)
-	close.custom_minimum_size = Vector2(0, 60)
-	close.pressed.connect(toggle_garage)
-	vb.add_child(close)
 
 
 func _on_car_button_pressed(car_id: String) -> void:
