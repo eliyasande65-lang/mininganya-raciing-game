@@ -200,8 +200,8 @@ func _make_ai_car(root: Node3D, color: Color) -> void:
 		model.scale = Vector3.ONE * 0.5
 		model.position.y = 0.1
 		return
-	var fit := minf(5.2 / maxf(bounds.size.z, 0.01), 2.3 / maxf(bounds.size.x, 0.01))
-	fit = minf(fit, 2.05 / maxf(bounds.size.y, 0.01))
+	var fit := minf(6.0 / maxf(bounds.size.z, 0.01), 2.55 / maxf(bounds.size.x, 0.01))
+	fit = minf(fit, 2.25 / maxf(bounds.size.y, 0.01))
 	model.scale = Vector3.ONE * fit
 	# AI cars sit at route height zero; align their lowest tyre to the road.
 	model.position.y = -bounds.position.y * fit
