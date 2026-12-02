@@ -8,6 +8,9 @@ const HudScript := preload("res://scripts/hud.gd")
 const TRACK_A := 260.0        # half-width of the oval track (metres)
 const TRACK_B := 200.0        # half-depth of the oval
 const ROAD_W := 16.0
+const ROAD_MODEL_PATH := "res://Texture/road/road__avenue__street.glb"
+const TREE_MODEL_PATH := "res://assets/trees/tree.glb"
+const TREE_ANIMATED_MODEL_PATH := "res://assets/trees/tree_animate.glb"
 const SEGMENTS := 96
 const WALL_OFFSET := 15.0
 const PARKED_MODEL_PATHS := [
@@ -31,7 +34,7 @@ var lap_time := 0.0
 var next_gate := 1                  # gates 1..3 are checkpoints, 0 is start/finish
 var last_safe_xform: Transform3D
 var _cam_dir := Vector3.FORWARD
-var camera_follow_distance := 4.4
+var camera_follow_distance := 8.5
 var _rng := RandomNumberGenerator.new()
 var _route_points: Array[Vector3] = []
 var _parked_model_index := 0
@@ -228,10 +231,59 @@ func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 
 
 func _build_road() -> void:
-	_ribbon(0.0, ROAD_W, Color(0.13, 0.13, 0.15), 0.06)                  # tarmac
-	_ribbon(ROAD_W * 0.5 - 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.08)      # outer edge line
-	_ribbon(-ROAD_W * 0.5 + 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.08)     # inner edge line
-	_ribbon(0.0, 0.3, Color(0.95, 0.8, 0.1), 0.09, true)                 # dashed centre line
+	# Keep the reliable curved collision/track ribbon underneath the imported
+	# road mesh. The GLB supplies the visible asphalt and its original material.
+	_ribbon(0.0, ROAD_W, Color(0.09, 0.09, 0.10), 0.055)
+	_build_imported_road_segments()
+	# Paint sits just above the imported road's top surface.
+	_ribbon(ROAD_W * 0.5 - 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.12)
+	_ribbon(-ROAD_W * 0.5 + 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.12)
+	_ribbon(0.0, 0.3, Color(0.95, 0.8, 0.1), 0.13, true)
+
+
+func _build_imported_road_segments() -> void:
+	var packed := load(ROAD_MODEL_PATH) as PackedScene
+	if packed == null:
+		push_warning("Road GLB failed to load: " + ROAD_MODEL_PATH)
+		return
+	var probe := packed.instantiate() as Node3D
+	if probe == null:
+		push_warning("Road GLB root is not Node3D: " + ROAD_MODEL_PATH)
+		return
+	var bounds := _measure_vehicle_bounds(probe, Transform3D.IDENTITY)
+	probe.free()
+	if bounds.size.length() < 0.01:
+		push_warning("Road GLB has no measurable mesh bounds: " + ROAD_MODEL_PATH)
+		return
+
+	# Verified GLB bounds: X is width (1000), Y is road length (1500),
+	# and Z is the thin vertical thickness (20). Rotate its Y length onto
+	# the track's forward Z axis and its Z thickness onto world Y.
+	var local_center := bounds.position + bounds.size * 0.5
+	var width_scale := ROAD_W / maxf(bounds.size.x, 0.01)
+	var thickness_scale := 0.08 / maxf(bounds.size.z, 0.01)
+	const ROAD_TILES := 72
+	var source_rotation := Basis(Vector3.RIGHT, PI * 0.5)
+	for i in ROAD_TILES:
+		var t0 := TAU * float(i) / float(ROAD_TILES)
+		var t1 := TAU * float(i + 1) / float(ROAD_TILES)
+		var center := (track_pos(t0) + track_pos(t1)) * 0.5
+		var tangent := track_tangent((t0 + t1) * 0.5
+		).normalized()
+		var segment_length := track_pos(t0).distance_to(track_pos(t1)) + 0.45
+		var length_scale := segment_length / maxf(bounds.size.y, 0.01)
+		var yaw := atan2(tangent.x, tangent.z)
+		var basis := Basis(Vector3.UP, yaw) * source_rotation * Basis().scaled(
+			Vector3(width_scale, length_scale, thickness_scale)
+		)
+		var road := packed.instantiate() as Node3D
+		if road == null:
+			continue
+		road.name = "ImportedRoadTile_%02d" % i
+		_set_geometry_shadow(road, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		add_child(road)
+		var road_center := center + Vector3(0, 0.07, 0)
+		road.transform = Transform3D(basis, road_center - basis * local_center)
 
 
 func _build_walls() -> void:
@@ -277,38 +329,61 @@ func _multimesh(mesh: Mesh, mat: Material, xforms: Array[Transform3D]) -> void:
 
 
 func _build_scenery() -> void:
-	var trunks: Array[Transform3D] = []
-	var crowns: Array[Transform3D] = []
-	for i in 160:
-		var t := _rng.randf() * TAU
-		var inside := _rng.randf() < 0.45
-		var off := -_rng.randf_range(30.0, 90.0) if inside else _rng.randf_range(28.0, 90.0)
-		var p := track_pos(t, off)
-		var s := _rng.randf_range(0.8, 1.6)
-		trunks.append(Transform3D(Basis().scaled(Vector3(s, s, s)), p + Vector3(0, 1.5 * s, 0)))
-		crowns.append(Transform3D(Basis().scaled(Vector3(s, s, s)), p + Vector3(0, 4.2 * s, 0)))
-	var trunk_mesh := CylinderMesh.new()
-	trunk_mesh.top_radius = 0.25
-	trunk_mesh.bottom_radius = 0.35
-	trunk_mesh.height = 3.0
-	var crown_mesh := SphereMesh.new()
-	crown_mesh.radius = 2.0
-	crown_mesh.height = 4.0
-	crown_mesh.radial_segments = 10
-	crown_mesh.rings = 5
-	# Use the uploaded bark/leaf maps on the offline procedural trees.
-	var bark := StandardMaterial3D.new()
-	bark.albedo_texture = load("res://Texture/Bark___0.jpg") as Texture2D
-	bark.albedo_color = Color(0.92, 0.86, 0.72)
-	bark.roughness = 0.96
-	bark.uv1_scale = Vector3(1.0, 2.5, 1.0)
-	var foliage := StandardMaterial3D.new()
-	foliage.albedo_texture = load("res://Texture/Oak_Leav.jpg") as Texture2D
-	foliage.albedo_color = Color(0.78, 0.92, 0.72)
-	foliage.roughness = 1.0
-	foliage.uv1_scale = Vector3(2.0, 2.0, 1.0)
-	_multimesh(trunk_mesh, bark, trunks)
-	_multimesh(crown_mesh, foliage, crowns)
+	var static_packed := load(TREE_MODEL_PATH) as PackedScene
+	var animated_packed := load(TREE_ANIMATED_MODEL_PATH) as PackedScene
+	if static_packed == null and animated_packed == null:
+		push_warning("Uploaded tree GLBs failed to load from assets/trees")
+		return
+
+	# Use the actual uploaded tree models. A small number of animated trees
+	# add life, while the static model keeps the mobile scene efficient.
+	const TREE_COUNT := 64
+	for i in TREE_COUNT:
+		var packed: PackedScene = static_packed
+		var use_animated := i % 8 == 0 and animated_packed != null
+		if use_animated:
+			packed = animated_packed
+		if packed == null:
+			packed = animated_packed
+		if packed == null:
+			continue
+		var tree := packed.instantiate() as Node3D
+		if tree == null:
+			continue
+		tree.name = "UploadedTree_%03d" % i
+		var bounds := _measure_vehicle_bounds(tree, Transform3D.IDENTITY)
+		if bounds.size.length() < 0.01:
+			tree.free()
+			continue
+
+		var target_height := _rng.randf_range(9.0, 13.0)
+		var tree_scale := target_height / maxf(bounds.size.y, 0.01)
+		var yaw := _rng.randf_range(0.0, TAU)
+		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale)
+		var ground_anchor := Vector3(
+			bounds.position.x + bounds.size.x * 0.5,
+			bounds.position.y,
+			bounds.position.z + bounds.size.z * 0.5
+		)
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var t := TAU * float(i) / float(TREE_COUNT) + _rng.randf_range(-0.02, 0.02)
+		var offset := side * _rng.randf_range(ROAD_W * 0.5 + 10.0, ROAD_W * 0.5 + 42.0)
+		var p := track_pos(t, offset) + Vector3(0, 0.02, 0)
+		add_child(tree)
+		tree.transform = Transform3D(basis, p - basis * ground_anchor)
+		if use_animated:
+			_play_first_tree_animation(tree)
+
+
+func _play_first_tree_animation(node: Node) -> void:
+	for child in node.get_children():
+		if child is AnimationPlayer:
+			var player := child as AnimationPlayer
+			for animation_name in player.get_animation_list():
+				if animation_name != "RESET":
+					player.play(animation_name)
+					return
+		_play_first_tree_animation(child)
 
 
 ## Crates and parked cars you can smash into (they are real physics objects).
@@ -467,7 +542,7 @@ func _spawn_car() -> void:
 
 func _build_camera() -> void:
 	camera = Camera3D.new()
-	camera.fov = 52.0
+	camera.fov = 54.0
 	camera.far = 900.0
 	add_child(camera)
 	camera.current = true
@@ -522,7 +597,7 @@ func _update_camera(delta: float) -> void:
 	camera.global_position = camera.global_position.lerp(target_pos, clampf(5.5 * delta, 0.0, 1.0))
 	camera.look_at(car.global_position + _cam_dir * 1.6 + Vector3(0, 0.8, 0), Vector3.UP)
 	# Keep FOV constant: zoom pumping caused the previous in/out camera shake.
-	camera.fov = 45.0
+	camera.fov = 54.0
 
 
 # ------------------------------------------------------------- race rules --
