@@ -28,6 +28,7 @@ const CAR_CATALOG := {
 	"suv": {"name": "SUV", "path": "res://assets/vehicles/user/suv-01.glb", "price": 30000},
 	"pickup": {"name": "Pickup Truck", "path": "res://assets/vehicles/user/pickup-truck-01.glb", "price": 45000},
 	"box_truck": {"name": "Box Truck", "path": "res://assets/vehicles/user/box-truck-01.glb", "price": 60000},
+	"police": {"name": "Police Interceptor", "path": "res://assets/vehicles/police-car-01.glb", "price": 75000},
 }
 const TRACKS := {
 	"oval": "Classic Oval",
