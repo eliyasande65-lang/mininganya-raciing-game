@@ -105,10 +105,12 @@ func _load_selected_car_model() -> void:
 		model.scale = Vector3.ONE * 0.5
 		model.position.y = 0.1
 		return
-	var fit := minf(4.2 / maxf(bounds.size.z, 0.01), 1.8 / maxf(bounds.size.x, 0.01))
-	fit = minf(fit, 1.55 / maxf(bounds.size.y, 0.01))
+	var fit := minf(5.2 / maxf(bounds.size.z, 0.01), 2.3 / maxf(bounds.size.x, 0.01))
+	fit = minf(fit, 2.05 / maxf(bounds.size.y, 0.01))
 	model.scale = Vector3.ONE * fit
-	model.position.y = -bounds.position.y * fit + 0.08
+	# VehicleWheel3D axles sit at the body origin; drop the visual by the
+	# physical wheel radius plus rest length so tyres meet the road.
+	model.position.y = -bounds.position.y * fit - 0.58
 
 
 func _measure_model_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
