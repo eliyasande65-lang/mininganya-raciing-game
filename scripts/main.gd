@@ -14,9 +14,9 @@ const TREE_ANIMATED_MODEL_PATH := "res://assets/trees/tree_animate.glb"
 const SEGMENTS := 96
 const WALL_OFFSET := 15.0
 const PARKED_MODEL_PATHS := [
-	"res://assets/vehicles/opponentsrandomcars/suv-01.glb",
-	"res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb",
-	"res://assets/vehicles/opponentsrandomcars/box-truck-01.glb"
+	"res://assets/vehicles/user/1985_ferrari_288_gto.glb",
+	"res://assets/vehicles/user/2023_land_rover_range_rover_evoque.glb",
+	"res://assets/vehicles/user/2025_volkswagen_jetta_gli.glb"
 ]
 const BASE_PRIZE := 15000     # KSh for finishing a lap
 const BONUS_PER_SECOND := 400 # KSh per second faster than PAR_TIME
@@ -369,14 +369,19 @@ func _build_scenery() -> void:
 		var tree_scale := target_height / maxf(oriented_bounds.size.y, 0.01)
 		var yaw := _rng.randf_range(0.0, TAU)
 		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale) * up_rotation
-		var oriented_anchor := Vector3(
-			oriented_bounds.position.x + oriented_bounds.size.x * 0.5,
-			oriented_bounds.position.y,
-			oriented_bounds.position.z + oriented_bounds.size.z * 0.5
+		# Calculate the final transformed mesh bounds and place the lowest
+		# point on the terrain; don't rely on the GLB's source pivot.
+		var final_bounds: AABB = _measure_vehicle_bounds(tree, Transform3D(basis, Vector3.ZERO))
+		if final_bounds.size.length() < 0.01:
+			tree.free()
+			continue
+		var ground_anchor := Vector3(
+			final_bounds.position.x + final_bounds.size.x * 0.5,
+			final_bounds.position.y,
+			final_bounds.position.z + final_bounds.size.z * 0.5
 		)
-		var source_anchor := up_rotation.inverse() * oriented_anchor
 		add_child(tree)
-		tree.transform = Transform3D(basis, p - basis * source_anchor)
+		tree.transform = Transform3D(basis, p - ground_anchor)
 		if packed == animated_tree:
 			_start_tree_animation(tree)
 

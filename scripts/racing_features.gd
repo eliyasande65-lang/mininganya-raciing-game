@@ -7,6 +7,11 @@ const TRACK_A := 260.0
 const TRACK_B := 200.0
 const ROAD_W := 16.0
 const AI_COUNT := 7
+const OPPONENT_MODEL_PATHS := [
+	"res://assets/vehicles/user/1985_ferrari_288_gto.glb",
+	"res://assets/vehicles/user/2023_land_rover_range_rover_evoque.glb",
+	"res://assets/vehicles/user/2025_volkswagen_jetta_gli.glb"
+]
 # AI uses the same selected vehicle model as the player so every racer
 # shares identical visual dimensions and the race feels fair.
 const GRID_T := PI * 0.5 - 0.05
@@ -34,6 +39,7 @@ var _distance_label: Label
 var _race_state := 0 # 0 waiting for grid, 1 countdown, 2 race running
 var _countdown := 3.0
 var _ai: Array[Dictionary] = []
+var _ai_model_counter := 0
 var _race_message_time := 0.0
 
 
@@ -180,10 +186,9 @@ func _build_ai_grid() -> void:
 
 
 func _make_ai_car(root: Node3D, color: Color) -> void:
-	# Use the player's selected car for every opponent. This guarantees that
-	# model differences cannot make some AI racers look miniature or oversized.
-	var car_info: Dictionary = GameData.car_info(GameData.selected_car)
-	var model_path := str(car_info.get("path", ""))
+	# Cycle through the three uploaded, upgraded car models.
+	var model_path: String = OPPONENT_MODEL_PATHS[_ai_model_counter % OPPONENT_MODEL_PATHS.size()]
+	_ai_model_counter += 1
 	var packed := ResourceLoader.load(model_path) as PackedScene
 	if packed == null:
 		push_warning("Could not load AI vehicle model: " + model_path)
@@ -498,58 +503,21 @@ func _add_top_triangle(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> v
 
 
 func _apply_grass_visual() -> void:
-	# Procedural detailed grass shading over the existing large terrain plane.
-	# It stays offline and avoids a stretched single-color ground.
-	var grass_shader := Shader.new()
-	grass_shader.code = """
-shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
-varying vec3 world_position;
-
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-float noise2(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-void vertex() {
-	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-void fragment() {
-	vec2 p = world_position.xz;
-	float broad = noise2(p * 0.055);
-	float mid = noise2(p * 0.42);
-	float fine = noise2(p * 2.6);
-	vec3 grass = mix(vec3(0.075, 0.19, 0.045), vec3(0.24, 0.39, 0.085), broad);
-	grass = mix(grass, vec3(0.31, 0.43, 0.13), mid * 0.28);
-	grass *= 0.82 + fine * 0.34;
-
-	vec2 cell = floor(p * 1.75);
-	vec2 local = fract(p * 1.75);
-	float rnd = hash21(cell);
-	float blade_x = 0.5 + (rnd - 0.5) * 0.34 + sin(rnd * 6.283) * (local.y - 0.5) * 0.16;
-	float blade = smoothstep(0.055, 0.0, abs(local.x - blade_x));
-	blade *= smoothstep(0.98, 0.15, local.y);
-	float blade_color = hash21(cell + 17.7);
-	vec3 blade_tint = mix(vec3(0.12, 0.28, 0.045), vec3(0.34, 0.49, 0.14), blade_color);
-	grass = mix(grass, blade_tint, blade * 0.7);
-
-	ALBEDO = grass;
-	ROUGHNESS = 1.0;
-}
-"""
+	# Use the uploaded 2K grass/dirt texture instead of the flat green shader.
+	# Tiling preserves visible detail across the large terrain plane.
+	var grass_texture := load("res://Texture/patchy-grass-and-dirt-2k.jpg") as Texture2D
+	if grass_texture == null:
+		push_warning("Uploaded grass texture could not load: Texture/patchy-grass-and-dirt-2k.jpg")
+		return
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = grass_texture
+	material.roughness = 1.0
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	material.uv1_scale = Vector3(180.0, 180.0, 1.0)
 	for child in main.get_children():
 		if child is MeshInstance3D and child.mesh is PlaneMesh:
 			var plane := child.mesh as PlaneMesh
 			if plane.size.x >= 1000.0 and plane.size.y >= 1000.0:
-				var material := ShaderMaterial.new()
-				material.shader = grass_shader
 				child.material_override = material
 				break
 
