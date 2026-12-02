@@ -4,6 +4,8 @@ name: Build MINI NGANYA APK
 on:
   push:
     branches: [main, master]
+  pull_request:
+    branches: [main, master]
   workflow_dispatch:
 
 jobs:
@@ -13,7 +15,7 @@ jobs:
     container:
       # Godot 4.3 + export templates + Android SDK + JDK already installed.
       # The tag must match the Godot version in project.godot (4.3).
-      image: barichello/godot-ci:4.3
+      image: barichello/godot-ci:4.7.2
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -21,7 +23,7 @@ jobs:
       - name: Put export templates where Godot looks for them
         run: |
           mkdir -v -p "$HOME/.local/share/godot/export_templates/"
-          mv /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/4.3.stable"
+          mv /root/.local/share/godot/export_templates/4.7.2.stable "$HOME/.local/share/godot/export_templates/4.3.stable"
 
       - name: Create a debug signing key
         run: |
