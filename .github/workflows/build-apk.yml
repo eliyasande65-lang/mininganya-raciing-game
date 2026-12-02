@@ -1,0 +1,62 @@
+name: Build MINI NGANYA APK
+
+# Runs on every push, or press "Run workflow" in the Actions tab.
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  android:
+    name: Export Android APK
+    runs-on: ubuntu-latest
+    container:
+      # Godot 4.3 + export templates + Android SDK + JDK already installed.
+      # The tag must match the Godot version in project.godot (4.3).
+      image: barichello/godot-ci:4.3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Put export templates where Godot looks for them
+        run: |
+          mkdir -v -p "$HOME/.local/share/godot/export_templates/"
+          mv /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/4.3.stable"
+
+      - name: Create a debug signing key
+        run: |
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
+            -keystore "$HOME/debug.keystore" -storepass android \
+            -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+
+      - name: Tell Godot where Android tools and the key are
+        run: |
+          godot --headless --path . -e --quit || true
+          SETTINGS=$(ls "$HOME"/.config/godot/editor_settings-*.tres | head -n 1)
+          JAVA_DIR=$(dirname "$(dirname "$(readlink -f "$(which javac)")")")
+          SDK_DIR="${ANDROID_HOME:-/usr/lib/android-sdk}"
+          echo "Using settings file: $SETTINGS"
+          echo "JDK: $JAVA_DIR"
+          echo "Android SDK: $SDK_DIR"
+          {
+            echo "export/android/android_sdk_path = \"$SDK_DIR\""
+            echo "export/android/java_sdk_path = \"$JAVA_DIR\""
+            echo "export/android/debug_keystore = \"$HOME/debug.keystore\""
+            echo "export/android/debug_keystore_user = \"androiddebugkey\""
+            echo "export/android/debug_keystore_pass = \"android\""
+          } >> "$SETTINGS"
+
+      - name: Import project
+        run: godot --headless --path . --import || true
+
+      - name: Export APK
+        run: |
+          mkdir -v -p build
+          godot --headless --verbose --path . --export-debug "Android" build/MINI-NGANYA.apk
+          ls -la build
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MINI-NGANYA-apk
+          path: build/MINI-NGANYA.apk
