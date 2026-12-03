@@ -41,19 +41,15 @@ var _parked_model_index := 0
 
 func _ready() -> void:
 	_rng.seed = 2026
-	_route_points = _make_route_points()
 	_build_environment()
 	_build_ground()
-	_build_road()
-	_build_walls()
-	_build_scenery()
-	_build_obstacles()
-	_build_gates()
-	_spawn_car()
+	_build_open_world_network()
+	_build_open_world_scenery()
+	_spawn_open_world_car()
 	_build_camera()
 	_build_hud()
 	GameData.garage_changed.connect(_on_garage_changed)
-	hud.show_message("MINI NGANYA\nDrive through the glowing gates! Finish a lap to earn KSh", 5.0)
+	hud.show_message("OPEN WORLD\nExplore the connected roads. No laps, no boundaries.", 6.0)
 
 
 # ------------------------------------------------------------ track maths --
@@ -239,15 +235,158 @@ func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 	st.add_vertex(c)
 
 
-func _build_road() -> void:
-	# Reliable continuous road fallback. The complete American highway GLB is
-	# intentionally not tiled around this circuit: stretching it caused raised,
-	# overlapping parallel strips. This drawn road follows the exact race route.
-	_ribbon(0.0, ROAD_W, Color(0.075, 0.078, 0.085), 0.025)
-	# Road markings belong to this procedural road only (never overlay a GLB).
-	_ribbon(-(ROAD_W * 0.5 - 0.42), 0.16, Color(0.92, 0.94, 0.93), 0.075)
-	_ribbon(ROAD_W * 0.5 - 0.42, 0.16, Color(0.92, 0.94, 0.93), 0.075)
-	_ribbon(0.0, 0.18, Color(0.96, 0.78, 0.08), 0.085, true)
+
+var _open_road_paths: Array = []
+
+
+func _build_open_world_network() -> void:
+	# Connected road graph built at ground level. The imported modular GLBs are
+	# not stretched or rotated without verified pivot/orientation metadata.
+	_open_road_paths = [
+		[Vector3(-520,0,0),Vector3(-360,0,0),Vector3(-180,0,0),Vector3(0,0,0),Vector3(180,0,0),Vector3(360,0,0),Vector3(520,0,0)],
+		[Vector3(0,0,-520),Vector3(0,0,-350),Vector3(0,0,-180),Vector3(0,0,0),Vector3(0,0,180),Vector3(0,0,350),Vector3(0,0,520)],
+		[Vector3(0,0,-180),Vector3(95,0,-235),Vector3(210,0,-285),Vector3(360,0,-285),Vector3(485,0,-220)],
+		[Vector3(0,0,180),Vector3(-95,0,235),Vector3(-220,0,295),Vector3(-370,0,295),Vector3(-485,0,225)],
+		[Vector3(180,0,0),Vector3(180,0,-95),Vector3(285,0,-95),Vector3(390,0,-95),Vector3(390,0,0),Vector3(390,0,105),Vector3(285,0,105),Vector3(180,0,105),Vector3(180,0,0)],
+		[Vector3(-180,0,0),Vector3(-180,0,110),Vector3(-285,0,110),Vector3(-390,0,110),Vector3(-390,0,0),Vector3(-390,0,-110),Vector3(-285,0,-110),Vector3(-180,0,-110),Vector3(-180,0,0)],
+		[Vector3(-520,0,-250),Vector3(-420,0,-330),Vector3(-300,0,-370),Vector3(-180,0,-330),Vector3(-95,0,-255),Vector3(0,0,-180)],
+		[Vector3(0,0,350),Vector3(115,0,405),Vector3(245,0,435),Vector3(370,0,405),Vector3(520,0,330)]
+	]
+	for path in _open_road_paths:
+		_add_open_road(path,13.0)
+	for junction in [Vector3.ZERO,Vector3(180,0,0),Vector3(-180,0,0),Vector3(0,0,-180),Vector3(0,0,180)]:
+		var pad := MeshInstance3D.new()
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = 10.0
+		mesh.bottom_radius = 10.0
+		mesh.height = 0.10
+		mesh.radial_segments = 32
+		pad.mesh = mesh
+		pad.position = junction + Vector3(0,0.055,0)
+		pad.material_override = _mat(Color(0.075,0.078,0.085),0.92)
+		pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(pad)
+
+
+func _add_open_road(points: Array, width: float) -> void:
+	var asphalt := SurfaceTool.new()
+	var edges := SurfaceTool.new()
+	var centerline := SurfaceTool.new()
+	asphalt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	edges.begin(Mesh.PRIMITIVE_TRIANGLES)
+	centerline.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half := width * 0.5
+	for i in range(points.size()-1):
+		var a: Vector3 = points[i]
+		var b: Vector3 = points[i+1]
+		var direction := (b-a).normalized()
+		var side := direction.cross(Vector3.UP).normalized()
+		var la := a + side*half
+		var ra := a - side*half
+		var lb := b + side*half
+		var rb := b - side*half
+		_add_open_triangle(asphalt,la,ra,lb)
+		_add_open_triangle(asphalt,ra,rb,lb)
+		for edge_sign in [-1.0,1.0]:
+			var e0 := a + side*edge_sign*(half-0.28) + Vector3(0,0.065,0)
+			var e1 := b + side*edge_sign*(half-0.28) + Vector3(0,0.065,0)
+			var w := side*0.09
+			_add_open_triangle(edges,e0+w,e0-w,e1+w)
+			_add_open_triangle(edges,e0-w,e1-w,e1+w)
+		var length := a.distance_to(b)
+		var dash_count := maxi(1,int(length/12.0))
+		for dash in dash_count:
+			if dash % 2 == 1:
+				continue
+			var t0 := float(dash)/float(dash_count)
+			var t1 := minf(1.0,t0+0.42/float(dash_count))
+			var c0 := a.lerp(b,t0)+Vector3(0,0.072,0)
+			var c1 := a.lerp(b,t1)+Vector3(0,0.072,0)
+			var w := side*0.09
+			_add_open_triangle(centerline,c0+w,c0-w,c1+w)
+			_add_open_triangle(centerline,c0-w,c1-w,c1+w)
+	_add_open_mesh(asphalt.commit(),_mat(Color(0.075,0.078,0.085),0.92),"OpenWorld_Asphalt")
+	_add_open_mesh(edges.commit(),_mat(Color(0.92,0.94,0.93),0.72),"OpenWorld_EdgeLines")
+	_add_open_mesh(centerline.commit(),_mat(Color(0.98,0.76,0.08),0.72),"OpenWorld_CentreDashes")
+
+
+func _add_open_triangle(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3) -> void:
+	if (b-a).cross(c-a).y < 0.0:
+		var swap := b
+		b = c
+		c = swap
+	st.set_normal(Vector3.UP)
+	st.add_vertex(a)
+	st.set_normal(Vector3.UP)
+	st.add_vertex(b)
+	st.set_normal(Vector3.UP)
+	st.add_vertex(c)
+
+
+func _add_open_mesh(mesh: ArrayMesh,material: Material,node_name: String) -> void:
+	var instance := MeshInstance3D.new()
+	instance.name = node_name
+	instance.mesh = mesh
+	instance.material_override = material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instance)
+
+
+func _build_open_world_scenery() -> void:
+	var packed := load(TREE_MODEL_PATH) as PackedScene
+	if packed == null:
+		push_warning("Open world tree model missing: "+TREE_MODEL_PATH)
+		return
+	var placements: Array[Vector3] = []
+	for path in _open_road_paths:
+		for segment in range(path.size()-1):
+			var a: Vector3 = path[segment]
+			var b: Vector3 = path[segment+1]
+			var delta := b-a
+			var length := delta.length()
+			var side := delta.normalized().cross(Vector3.UP).normalized()
+			var count := int(length/34.0)
+			for n in range(1,count):
+				var base := a.lerp(b,float(n)/float(count))
+				for sign in [-1.0,1.0]:
+					var p := base+side*sign*_rng.randf_range(23.0,34.0)
+					var clear := true
+					for prior in placements:
+						if prior.distance_to(p)<18.0:
+							clear=false
+							break
+					if clear:
+						placements.append(p)
+	for p in placements:
+		var tree := packed.instantiate() as Node3D
+		if tree == null:
+			continue
+		var bounds := _measure_vehicle_bounds(tree,Transform3D.IDENTITY)
+		if bounds.size.length()<0.01:
+			tree.free()
+			continue
+		var up_rotation := Basis.IDENTITY
+		if bounds.size.z>bounds.size.y*1.35 and bounds.size.z>=bounds.size.x:
+			up_rotation=Basis(Vector3.RIGHT,-PI*0.5)
+		elif bounds.size.x>bounds.size.y*1.35 and bounds.size.x>=bounds.size.z:
+			up_rotation=Basis(Vector3.FORWARD,PI*0.5)
+		var oriented: AABB = bounds*Transform3D(up_rotation,Vector3.ZERO)
+		var scale_factor := _rng.randf_range(8.0,12.0)/maxf(oriented.size.y,0.01)
+		var basis := Basis(Vector3.UP,_rng.randf_range(0.0,TAU)).scaled(Vector3.ONE*scale_factor)*up_rotation
+		var final_bounds := _measure_vehicle_bounds(tree,Transform3D(basis,Vector3.ZERO))
+		var anchor := Vector3(final_bounds.position.x+final_bounds.size.x*0.5,final_bounds.position.y,final_bounds.position.z+final_bounds.size.z*0.5)
+		add_child(tree)
+		tree.transform=Transform3D(basis,p-anchor)
+
+
+func _spawn_open_world_car() -> void:
+	car = CarScript.new()
+	add_child(car)
+	var direction := Vector3.RIGHT
+	var start_position := Vector3(-430,0.58,0)
+	last_safe_xform=Transform3D(Basis.looking_at(-direction,Vector3.UP),start_position)
+	car.global_transform=last_safe_xform
+	car.damaged.connect(_on_car_damaged)
 
 
 func _build_imported_road_segments() -> bool:
@@ -581,29 +720,22 @@ func _build_hud() -> void:
 
 # --------------------------------------------------------------- game loop --
 func _physics_process(delta: float) -> void:
-	# keyboard (PC) + touch (phone) controls
-	var steer: float = Input.get_axis("steer_left", "steer_right") + hud.steer
-	var gas: float = maxf(Input.get_action_strength("accelerate"), hud.gas)
-	var brk: float = maxf(Input.get_action_strength("brake"), hud.brake)
-	car.steer_input = clampf(steer, -1.0, 1.0)
-	car.throttle_input = gas
-	car.brake_input = brk
-	car.handbrake_input = Input.is_action_pressed("handbrake")
+	var steer: float = Input.get_axis("steer_left","steer_right")+hud.steer
+	var gas: float = maxf(Input.get_action_strength("accelerate"),hud.gas)
+	var brk: float = maxf(Input.get_action_strength("brake"),hud.brake)
+	car.steer_input=clampf(steer,-1.0,1.0)
+	car.throttle_input=gas
+	car.brake_input=brk
+	car.handbrake_input=Input.is_action_pressed("handbrake")
 	if Input.is_action_just_pressed("reset_car"):
 		reset_car()
-
-	# flip detection helper: if the car is upside down and stopped, auto-hint
-	if car.global_transform.basis.y.y < 0.2 and car.linear_velocity.length() < 2.0:
-		hud.show_message("Upside down? Tap RESET (or press R)", 1.0)
-
-	if lap_running:
-		lap_time += delta
-
+	if car.global_transform.basis.y.y<0.2 and car.linear_velocity.length()<2.0:
+		hud.show_message("Upside down? Tap RESET (or press R)",1.0)
 	_update_camera(delta)
 	hud.set_speed(car.speed_kmh())
 	hud.set_damage(car.damage)
 	hud.set_money(GameData.money)
-	hud.set_lap(lap_time if lap_running else 0.0, lap_running)
+	hud.set_lap(0.0,false)
 
 
 func _update_camera(delta: float) -> void:

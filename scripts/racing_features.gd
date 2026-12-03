@@ -59,19 +59,10 @@ func _initialize_features() -> void:
 	_load_settings()
 	main.camera_follow_distance = _camera_distance
 	_add_engine_audio()
-	_build_ai_grid()
-	_build_finish_line()
 	_add_soft_car_shadow()
-	_open_junction_wall_gaps()
-	# Do not draw procedural branch-road ribbons over the uploaded complete GLB road.
-	# Modular junction GLBs will be placed only after their imported dimensions/orientations are verified.
 	_apply_grass_visual()
 	_build_settings_ui()
-	main.hud.set_race_position(1, AI_COUNT + 1)
-	# Hold the original start/finish sensor until the grid is ready.
-	if main.gates.size() > 0:
-		main.gates[0].monitoring = false
-	main.hud.show_message("Line up at the starting grid. Race begins when all cars are ready.", 5.0)
+	main.hud.show_message("Free drive enabled. Explore the connected roads.",5.0)
 
 
 func _load_settings() -> void:
@@ -112,12 +103,7 @@ func _process(delta: float) -> void:
 		return
 	_update_engine_audio(delta)
 	_update_car_shadows()
-	_update_race_start(delta)
-	if _race_state == 2:
-		_update_player_position()
-		
-func _physics_process(delta: float) -> void:
-	_update_ai(delta)
+	# Open-world free drive: race countdown and oval-bound AI are disabled.
 
 
 func _update_engine_audio(delta: float) -> void:
@@ -633,20 +619,15 @@ func _build_settings_ui() -> void:
 	title.add_theme_color_override("font_color", Color(1.0, 0.84, 0.28))
 	vb.add_child(title)
 	var track_label := Label.new()
-	track_label.text = "Choose circuit (reloads race)"
+	track_label.text = "Driving mode"
 	track_label.add_theme_font_size_override("font_size", 18)
 	vb.add_child(track_label)
 	_track_option = OptionButton.new()
 	_track_option.custom_minimum_size.y = 44
 	var selected_index := 0
-	for track_id in GameData.TRACKS.keys():
-		var option_index := _track_option.item_count
-		_track_option.add_item(str(GameData.TRACKS[track_id]))
-		_track_option.set_item_metadata(option_index, track_id)
-		if track_id == GameData.track_name:
-			selected_index = option_index
-	_track_option.select(selected_index)
-	_track_option.item_selected.connect(_on_track_selected)
+	_track_option.add_item("Open World")
+	_track_option.select(0)
+	_track_option.disabled = true
 	_style_settings_button(_track_option)
 	vb.add_child(_track_option)
 	var garage_button := Button.new()
