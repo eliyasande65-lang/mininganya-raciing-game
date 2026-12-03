@@ -159,7 +159,10 @@ func _load_selected_car_model() -> void:
 	model.name = "CarModel"
 	# Imported vehicle assets already face this game's local +Z forward axis.
 	_visual_root.add_child(model)
+	model.visible = true
+	_set_car_model_shadows(model)
 	_apply_model_paint(model)
+	print("PLAYER CAR LOADED: ", model_path)
 	var bounds := _measure_model_bounds(model, Transform3D.IDENTITY)
 	if bounds.size.length() < 0.01:
 		model.scale = Vector3.ONE * 0.5
@@ -171,6 +174,14 @@ func _load_selected_car_model() -> void:
 	# VehicleWheel3D axles sit at the body origin; drop the visual by the
 	# physical wheel radius plus rest length so tyres meet the road.
 	model.position.y = -bounds.position.y * fit - 0.58
+	print("PLAYER CAR BOUNDS: ", bounds, " FIT: ", fit, " MODEL LOCAL POSITION: ", model.position)
+
+
+func _set_car_model_shadows(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_set_car_model_shadows(child)
 
 
 func _measure_model_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
