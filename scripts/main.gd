@@ -240,14 +240,14 @@ func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 
 
 func _build_road() -> void:
-	# Prefer the uploaded road GLB; keep the ribbon as a safe fallback.
-	var imported_ok := _build_imported_road_segments()
-	if not imported_ok:
-		# Procedural asphalt is only a fallback when the uploaded GLB is absent.
-		# Never paint markings over an imported road: its GLB owns its complete
-		# surface, materials, lane markings and road-edge details.
-		push_warning("Using plain fallback road because the American road GLB did not load.")
-		_ribbon(0.0, ROAD_W, Color(0.09, 0.09, 0.10), 0.025)
+	# Reliable continuous road fallback. The complete American highway GLB is
+	# intentionally not tiled around this circuit: stretching it caused raised,
+	# overlapping parallel strips. This drawn road follows the exact race route.
+	_ribbon(0.0, ROAD_W, Color(0.075, 0.078, 0.085), 0.025)
+	# Road markings belong to this procedural road only (never overlay a GLB).
+	_ribbon(-(ROAD_W * 0.5 - 0.42), 0.16, Color(0.92, 0.94, 0.93), 0.075)
+	_ribbon(ROAD_W * 0.5 - 0.42, 0.16, Color(0.92, 0.94, 0.93), 0.075)
+	_ribbon(0.0, 0.18, Color(0.96, 0.78, 0.08), 0.085, true)
 
 
 func _build_imported_road_segments() -> bool:
