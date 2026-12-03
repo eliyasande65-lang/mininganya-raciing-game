@@ -308,7 +308,7 @@ func _update_ai(delta: float) -> void:
 		var arc_rate: float = (main.track_pos(current_t + 0.001) - main.track_pos(current_t - 0.001)).length() / 0.002
 		var advance := speed * delta / maxf(arc_rate, 1.0)
 		var target_t := fposmod(current_t + advance, TAU)
-		var target_xform := main.track_xform(target_t, lane, 0.0)
+		var target_xform: Transform3D = main.track_xform(target_t, lane, 0.0)
 		var node: CharacterBody3D = racer["node"]
 		# Move through the physics server so opponents block and bump one another.
 		node.global_transform = Transform3D(target_xform.basis, node.global_position)
@@ -321,7 +321,7 @@ func _update_ai(delta: float) -> void:
 			progress += wrapf(actual_t - current_t, -PI, PI)
 		racer["progress"] = progress
 		racer["t"] = fposmod(GRID_T + progress, TAU)
-		var facing := main.track_xform(float(racer["t"]), lane, 0.0)
+		var facing: Transform3D = main.track_xform(float(racer["t"]), lane, 0.0)
 		node.global_transform = Transform3D(facing.basis, node.global_position)
 
 func _update_player_position() -> void:
@@ -557,7 +557,7 @@ func _apply_grass_visual() -> void:
 
 func _build_settings_ui() -> void:
 	var ui_layer := CanvasLayer.new()
-	ui_layer.layer = 20
+	ui_layer.layer = 100
 	add_child(ui_layer)
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -568,8 +568,8 @@ func _build_settings_ui() -> void:
 	button.size = Vector2(150, 54)
 	button.anchor_left = 1.0
 	button.anchor_right = 1.0
-	button.offset_left = -475
-	button.offset_right = -315
+	button.offset_left = -650
+	button.offset_right = -490
 	button.offset_top = 16
 	button.offset_bottom = 72
 	button.add_theme_font_size_override("font_size", 18)
@@ -616,6 +616,7 @@ func _build_settings_ui() -> void:
 	_settings_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(_settings_backdrop)
 	_settings_panel.move_to_front()
+	button.move_to_front()
 	var margins := MarginContainer.new()
 	margins.add_theme_constant_override("margin_left", 12)
 	margins.add_theme_constant_override("margin_right", 12)
