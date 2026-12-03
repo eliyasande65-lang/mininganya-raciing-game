@@ -5,6 +5,7 @@ extends CanvasLayer
 signal garage_toggled(is_open: bool)
 signal reset_pressed
 signal repair_pressed
+signal camera_distance_changed(value: float)
 
 # Read by main.gd every frame (from the touch buttons)
 var steer := 0.0
@@ -28,6 +29,8 @@ var _msg_label: Label
 var _msg_time := 0.0
 var _garage: PanelContainer
 var _garage_btn: Button
+var _settings_btn: Button
+var _settings_panel: PanelContainer
 var _balance_label: Label
 var _upgrade_buttons := {}         # key -> Button
 var _repair_btn: Button
@@ -47,6 +50,7 @@ func _ready() -> void:
 	_build_buttons()
 	_build_touch_zones()
 	_build_garage()
+	_build_settings()
 	GameData.money_changed.connect(refresh_garage)
 	GameData.garage_changed.connect(refresh_garage)
 	refresh_garage()
@@ -113,10 +117,10 @@ func _build_stats() -> void:
 	_dmg_bar.add_theme_stylebox_override("fill", _dmg_fill)
 	_dmg_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_dmg_bar)
-	_lap_label = _label("Cross the white line to start", 20)
+	_lap_label = _label("OPEN WORLD  ·  FREE DRIVE", 20)
 	vb.add_child(_lap_label)
 
-	_race_position_label = _label("POSITION 1 / 8", 30, Color(1.0, 0.86, 0.24))
+	_race_position_label = _label("OPEN WORLD", 30, Color(1.0, 0.86, 0.24))
 	_race_position_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_race_position_label.anchor_left = 0.5
 	_race_position_label.anchor_right = 0.5
@@ -126,7 +130,7 @@ func _build_stats() -> void:
 	_race_position_label.offset_right = 180
 	_race_position_label.offset_top = 18
 	_race_position_label.offset_bottom = 62
-	_race_position_label.visible = false
+	_race_position_label.visible = true
 	_root.add_child(_race_position_label)
 	_lap_label.text = "OPEN WORLD  ·  FREE DRIVE"
 
@@ -159,19 +163,64 @@ func _build_buttons() -> void:
 	hb.add_theme_constant_override("separation", 10)
 	hb.anchor_left = 1.0
 	hb.anchor_right = 1.0
-	hb.offset_left = -300
+	hb.offset_left = -390
 	hb.offset_right = -16
 	hb.offset_top = 16
 	hb.offset_bottom = 72
 	_root.add_child(hb)
 	var reset_btn := _button("RESET")
-	reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_btn.custom_minimum_size = Vector2(92, 54)
 	reset_btn.pressed.connect(func(): reset_pressed.emit())
 	hb.add_child(reset_btn)
 	_garage_btn = _button("GARAGE")
-	_garage_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_garage_btn.custom_minimum_size = Vector2(112, 54)
 	_garage_btn.pressed.connect(toggle_garage)
 	hb.add_child(_garage_btn)
+	_settings_btn = _button("SETTINGS")
+	_settings_btn.custom_minimum_size = Vector2(132, 54)
+	_settings_btn.pressed.connect(toggle_settings)
+	hb.add_child(_settings_btn)
+
+
+
+func _build_settings() -> void:
+	_settings_panel = PanelContainer.new()
+	_settings_panel.add_theme_stylebox_override("panel", _style(Color(NAVY, 0.97), GREEN, 16, 3))
+	_settings_panel.anchor_left = 0.5
+	_settings_panel.anchor_right = 0.5
+	_settings_panel.anchor_top = 0.5
+	_settings_panel.anchor_bottom = 0.5
+	_settings_panel.offset_left = -230
+	_settings_panel.offset_right = 230
+	_settings_panel.offset_top = -155
+	_settings_panel.offset_bottom = 155
+	_settings_panel.visible = false
+	_settings_panel.z_index = 30
+	_root.add_child(_settings_panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	_settings_panel.add_child(vb)
+	var heading := _label("DRIVING SETTINGS", 28, GREEN)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(heading)
+	vb.add_child(_label("Camera distance", 18))
+	var camera_slider := HSlider.new()
+	camera_slider.min_value = 7.0
+	camera_slider.max_value = 20.0
+	camera_slider.step = 0.5
+	camera_slider.value = 11.5
+	camera_slider.value_changed.connect(func(value: float): camera_distance_changed.emit(value))
+	vb.add_child(camera_slider)
+	var close := _button("CLOSE", 20)
+	close.custom_minimum_size = Vector2(0, 52)
+	close.pressed.connect(toggle_settings)
+	vb.add_child(close)
+
+
+func toggle_settings() -> void:
+	_settings_panel.visible = not _settings_panel.visible
+	if _settings_panel.visible:
+		_touches.clear()
 
 
 func _build_touch_zones() -> void:
@@ -396,7 +445,7 @@ func set_lap(t: float, running: bool) -> void:
 	if running:
 		_lap_label.text = "LAP  %d:%05.2f" % [int(t) / 60, fmod(t, 60.0)]
 	else:
-		_lap_label.text = "Cross the white line to start"
+		_lap_label.text = "OPEN WORLD  ·  FREE DRIVE"
 
 func set_race_position(position: int, total: int) -> void:
 	if _race_position_label != null:

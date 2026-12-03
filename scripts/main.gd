@@ -716,6 +716,7 @@ func _build_hud() -> void:
 	hud.garage_toggled.connect(_on_garage_toggled)
 	hud.reset_pressed.connect(reset_car)
 	hud.repair_pressed.connect(_on_repair)
+	hud.camera_distance_changed.connect(_on_camera_distance_changed)
 
 
 # --------------------------------------------------------------- game loop --
@@ -820,3 +821,7 @@ func _on_repair() -> void:
 	else:
 		hud.show_message("Not enough KSh to repair", 2.0)
 	hud.refresh_garage()
+
+
+func _on_camera_distance_changed(value: float) -> void:
+	camera_follow_distance = clampf(value, 7.0, 20.0)
