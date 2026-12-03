@@ -179,13 +179,13 @@ func _build_ground() -> void:
 	plane.size = Vector2(2400, 2400)
 	mi.mesh = plane
 	var ground_material := StandardMaterial3D.new()
-	ground_material.albedo_color = Color.WHITE
+	ground_material.albedo_color = Color(0.78, 0.82, 0.72)
 	ground_material.roughness = 1.0
 	ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var grass_texture := load("res://Texture/patchy-grass-and-dirt-2k.jpg") as Texture2D
 	if grass_texture != null:
 		ground_material.albedo_texture = grass_texture
-		ground_material.uv1_scale = Vector3(180.0, 180.0, 1.0)
+		ground_material.uv1_scale = Vector3(105.0, 105.0, 1.0)
 	else:
 		push_error("REQUIRED GRASS TEXTURE MISSING: res://Texture/patchy-grass-and-dirt-2k.jpg")
 	mi.material_override = ground_material
@@ -262,7 +262,7 @@ func _build_open_world_network() -> void:
 		mesh.height = 0.10
 		mesh.radial_segments = 32
 		pad.mesh = mesh
-		pad.position = junction + Vector3(0,0.055,0)
+		pad.position = junction + Vector3(0,0.065,0)
 		pad.material_override = _mat(Color(0.075,0.078,0.085),0.92)
 		pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(pad)
@@ -279,6 +279,9 @@ func _add_open_road(points: Array, width: float) -> void:
 	for i in range(points.size()-1):
 		var a: Vector3 = points[i]
 		var b: Vector3 = points[i+1]
+		# Lift the road above the grass plane to prevent coplanar z-fighting.
+		a.y = 0.12
+		b.y = 0.12
 		var direction := (b-a).normalized()
 		var side := direction.cross(Vector3.UP).normalized()
 		var la := a + side*half
@@ -709,7 +712,13 @@ func _build_camera() -> void:
 	add_child(camera)
 	camera.current = true
 	_cam_dir = car.global_transform.basis.z
-	_update_camera(1.0)
+	_cam_dir.y = 0.0
+	_cam_dir = _cam_dir.normalized()
+	# Start the camera at its final chase position immediately; do not begin
+	# from world origin where the player can appear to be missing.
+	var initial_target: Vector3 = car.global_position - _cam_dir * camera_follow_distance + Vector3(0, 1.8, 0)
+	camera.global_position = initial_target
+	camera.look_at(car.global_position + _cam_dir * 1.6 + Vector3(0, 0.8, 0), Vector3.UP)
 
 
 func _build_hud() -> void:

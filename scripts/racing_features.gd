@@ -61,7 +61,7 @@ func _initialize_features() -> void:
 	_add_engine_audio()
 	_add_soft_car_shadow()
 	_apply_grass_visual()
-	_build_settings_ui()
+	# Use the single Settings button already provided by the main HUD.
 	main.hud.show_message("Free drive enabled. Explore the connected roads.",5.0)
 
 

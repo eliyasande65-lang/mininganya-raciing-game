@@ -150,11 +150,13 @@ func _load_selected_car_model() -> void:
 	var model_path := str(info.get("path", ""))
 	var packed := ResourceLoader.load(model_path) as PackedScene
 	if packed == null:
-		push_warning("Could not load selected car model: " + model_path)
+		push_warning("Could not load selected car model: " + model_path + ". Creating visible fallback vehicle.")
+		_create_fallback_car_visual()
 		return
 	var model := packed.instantiate() as Node3D
 	if model == null:
-		push_warning("Selected car model is not a Node3D: " + model_path)
+		push_warning("Selected car model is not a Node3D: " + model_path + ". Creating visible fallback vehicle.")
+		_create_fallback_car_visual()
 		return
 	model.name = "CarModel"
 	# Imported vehicle assets already face this game's local +Z forward axis.
@@ -165,8 +167,9 @@ func _load_selected_car_model() -> void:
 	print("PLAYER CAR LOADED: ", model_path)
 	var bounds := _measure_model_bounds(model, Transform3D.IDENTITY)
 	if bounds.size.length() < 0.01:
-		model.scale = Vector3.ONE * 0.5
-		model.position.y = 0.1
+		model.queue_free()
+		push_warning("Selected car model has no measurable mesh bounds. Creating visible fallback vehicle.")
+		_create_fallback_car_visual()
 		return
 	# Fit by the real vehicle footprint. Do not clamp by imported roof height:
 	# some GLBs include roof racks/spoilers which were shrinking the whole car.
@@ -176,6 +179,44 @@ func _load_selected_car_model() -> void:
 	# physical wheel radius plus rest length so tyres meet the road.
 	model.position.y = -bounds.position.y * fit - 0.58
 	print("PLAYER CAR BOUNDS: ", bounds, " FIT: ", fit, " MODEL LOCAL POSITION: ", model.position)
+
+
+func _create_fallback_car_visual() -> void:
+	# Only used if an imported vehicle fails to load; ensures the player is
+	# never left driving an invisible physics body.
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = _paint
+	paint.metallic = 0.55
+	paint.roughness = 0.28
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.035,0.075,0.11)
+	glass.metallic = 0.35
+	glass.roughness = 0.18
+	var tire := StandardMaterial3D.new()
+	tire.albedo_color = Color(0.018,0.02,0.025)
+	for spec in [
+		[Vector3(2.0,0.62,4.25),Vector3(0,0.66,0),paint],
+		[Vector3(1.62,0.66,1.8),Vector3(0,1.23,-0.18),glass]
+	]:
+		var mesh_instance := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = spec[0]
+		mesh_instance.mesh = box
+		mesh_instance.position = spec[1]
+		mesh_instance.material_override = spec[2]
+		_visual_root.add_child(mesh_instance)
+	for x in [-1.02,1.02]:
+		for z in [-1.35,1.35]:
+			var wheel := MeshInstance3D.new()
+			var cylinder := CylinderMesh.new()
+			cylinder.top_radius = 0.37
+			cylinder.bottom_radius = 0.37
+			cylinder.height = 0.28
+			wheel.mesh = cylinder
+			wheel.position = Vector3(x,0.36,z)
+			wheel.rotation.z = PI*0.5
+			wheel.material_override = tire
+			_visual_root.add_child(wheel)
 
 
 func _set_car_model_shadows(node: Node) -> void:
