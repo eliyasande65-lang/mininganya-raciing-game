@@ -126,7 +126,9 @@ func _build_stats() -> void:
 	_race_position_label.offset_right = 180
 	_race_position_label.offset_top = 18
 	_race_position_label.offset_bottom = 62
+	_race_position_label.visible = false
 	_root.add_child(_race_position_label)
+	_lap_label.text = "OPEN WORLD  ·  FREE DRIVE"
 
 	_speed_label = _label("0 km/h", 54)
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -300,7 +302,7 @@ func _build_garage() -> void:
 		paints.add_child(pb)
 		_paint_buttons[pname] = pb
 
-	var close := _button("RESUME RACE", 26)
+	var close := _button("BACK TO DRIVING", 26)
 	close.custom_minimum_size = Vector2(0, 60)
 	close.pressed.connect(toggle_garage)
 	vb.add_child(close)
