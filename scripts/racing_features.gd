@@ -554,8 +554,8 @@ func _build_settings_ui() -> void:
 	button.size = Vector2(150, 54)
 	button.anchor_left = 1.0
 	button.anchor_right = 1.0
-	button.offset_left = -650
-	button.offset_right = -490
+	button.offset_left = -500
+	button.offset_right = -340
 	button.offset_top = 16
 	button.offset_bottom = 72
 	button.add_theme_font_size_override("font_size", 18)
