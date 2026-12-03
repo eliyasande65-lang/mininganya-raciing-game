@@ -240,8 +240,8 @@ var _open_road_paths: Array = []
 
 
 func _build_open_world_network() -> void:
-	# Connected road graph built at ground level. The imported modular GLBs are
-	# not stretched or rotated without verified pivot/orientation metadata.
+	# Connected open-world street graph. Each road section is a BoxMesh so
+	# it cannot disappear from SurfaceTool winding/back-face issues.
 	_open_road_paths = [
 		[Vector3(-520,0,0),Vector3(-360,0,0),Vector3(-180,0,0),Vector3(0,0,0),Vector3(180,0,0),Vector3(360,0,0),Vector3(520,0,0)],
 		[Vector3(0,0,-520),Vector3(0,0,-350),Vector3(0,0,-180),Vector3(0,0,0),Vector3(0,0,180),Vector3(0,0,350),Vector3(0,0,520)],
@@ -253,65 +253,77 @@ func _build_open_world_network() -> void:
 		[Vector3(0,0,350),Vector3(115,0,405),Vector3(245,0,435),Vector3(370,0,405),Vector3(520,0,330)]
 	]
 	for path in _open_road_paths:
-		_add_open_road(path,13.0)
+		_add_open_road(path, 13.0)
+	# Broad, flat junction surfaces join the intersecting road strips.
 	for junction in [Vector3.ZERO,Vector3(180,0,0),Vector3(-180,0,0),Vector3(0,0,-180),Vector3(0,0,180)]:
-		var pad := MeshInstance3D.new()
-		var mesh := CylinderMesh.new()
-		mesh.top_radius = 10.0
-		mesh.bottom_radius = 10.0
-		mesh.height = 0.10
-		mesh.radial_segments = 32
-		pad.mesh = mesh
-		pad.position = junction + Vector3(0,0.065,0)
-		pad.material_override = _mat(Color(0.075,0.078,0.085),0.92)
-		pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(pad)
+		var junction_mesh := BoxMesh.new()
+		junction_mesh.size = Vector3(26.0, 0.20, 26.0)
+		var junction_instance := MeshInstance3D.new()
+		junction_instance.name = "OpenWorld_Junction"
+		junction_instance.mesh = junction_mesh
+		junction_instance.position = junction + Vector3(0, 0.12, 0)
+		junction_instance.material_override = _mat(Color(0.075, 0.078, 0.085), 0.92)
+		junction_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(junction_instance)
+	print("OPEN WORLD: road graph created; routes=", _open_road_paths.size())
 
 
 func _add_open_road(points: Array, width: float) -> void:
-	var asphalt := SurfaceTool.new()
-	var edges := SurfaceTool.new()
-	var centerline := SurfaceTool.new()
-	asphalt.begin(Mesh.PRIMITIVE_TRIANGLES)
-	edges.begin(Mesh.PRIMITIVE_TRIANGLES)
-	centerline.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half := width * 0.5
-	for i in range(points.size()-1):
+	var asphalt_material := _mat(Color(0.075, 0.078, 0.085), 0.92)
+	var marking_material := _mat(Color(0.92, 0.93, 0.88), 0.72)
+	var center_material := _mat(Color(0.96, 0.72, 0.12), 0.72)
+	for i in range(points.size() - 1):
 		var a: Vector3 = points[i]
-		var b: Vector3 = points[i+1]
-		# Lift the road above the grass plane to prevent coplanar z-fighting.
-		a.y = 0.12
-		b.y = 0.12
-		var direction := (b-a).normalized()
-		var side := direction.cross(Vector3.UP).normalized()
-		var la := a + side*half
-		var ra := a - side*half
-		var lb := b + side*half
-		var rb := b - side*half
-		_add_open_triangle(asphalt,la,ra,lb)
-		_add_open_triangle(asphalt,ra,rb,lb)
-		for edge_sign_value in [-1.0,1.0]:
+		var b: Vector3 = points[i + 1]
+		var delta := b - a
+		var segment_length := delta.length()
+		if segment_length < 1.0:
+			continue
+		var direction := delta / segment_length
+		var basis := Basis.looking_at(direction, Vector3.UP)
+		var midpoint := (a + b) * 0.5
+
+		var road_mesh := BoxMesh.new()
+		road_mesh.size = Vector3(width, 0.20, segment_length + 0.6)
+		var road_instance := MeshInstance3D.new()
+		road_instance.name = "OpenWorld_RoadSegment"
+		road_instance.mesh = road_mesh
+		road_instance.transform = Transform3D(basis, midpoint + Vector3(0, 0.12, 0))
+		road_instance.material_override = asphalt_material
+		road_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(road_instance)
+
+		# Solid white edge lines are separate thin boxes, safely above asphalt.
+		for edge_sign_value in [-1.0, 1.0]:
 			var edge_sign: float = float(edge_sign_value)
-			var e0: Vector3 = a + side*edge_sign*(half-0.28) + Vector3(0,0.065,0)
-			var e1: Vector3 = b + side*edge_sign*(half-0.28) + Vector3(0,0.065,0)
-			var edge_width: Vector3 = side*0.09
-			_add_open_triangle(edges,e0+edge_width,e0-edge_width,e1+edge_width)
-			_add_open_triangle(edges,e0-edge_width,e1-edge_width,e1+edge_width)
-		var length := a.distance_to(b)
-		var dash_count := maxi(1,int(length/12.0))
-		for dash in dash_count:
+			var edge_mesh := BoxMesh.new()
+			edge_mesh.size = Vector3(0.16, 0.025, segment_length)
+			var edge_instance := MeshInstance3D.new()
+			edge_instance.name = "OpenWorld_RoadEdge"
+			edge_instance.mesh = edge_mesh
+			var edge_local := Vector3(edge_sign * (width * 0.5 - 0.32), 0.235, 0)
+			edge_instance.transform = Transform3D(basis, midpoint + basis * edge_local)
+			edge_instance.material_override = marking_material
+			edge_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(edge_instance)
+
+		# Broken centre line follows each individual road segment.
+		var dash_count := maxi(1, int(segment_length / 12.0))
+		for dash in range(dash_count):
 			if dash % 2 == 1:
 				continue
-			var t0 := float(dash)/float(dash_count)
-			var t1 := minf(1.0,t0+0.42/float(dash_count))
-			var c0 := a.lerp(b,t0)+Vector3(0,0.072,0)
-			var c1 := a.lerp(b,t1)+Vector3(0,0.072,0)
-			var dash_width: Vector3 = side*0.09
-			_add_open_triangle(centerline,c0+dash_width,c0-dash_width,c1+dash_width)
-			_add_open_triangle(centerline,c0-dash_width,c1-dash_width,c1+dash_width)
-	_add_open_mesh(asphalt.commit(),_mat(Color(0.075,0.078,0.085),0.92),"OpenWorld_Asphalt")
-	_add_open_mesh(edges.commit(),_mat(Color(0.92,0.94,0.93),0.72),"OpenWorld_EdgeLines")
-	_add_open_mesh(centerline.commit(),_mat(Color(0.98,0.76,0.08),0.72),"OpenWorld_CentreDashes")
+			var dash_length := minf(4.2, segment_length / float(dash_count) * 0.72)
+			var dash_mesh := BoxMesh.new()
+			dash_mesh.size = Vector3(0.14, 0.025, dash_length)
+			var dash_instance := MeshInstance3D.new()
+			dash_instance.name = "OpenWorld_CentreDash"
+			dash_instance.mesh = dash_mesh
+			var dash_t := (float(dash) + 0.5) / float(dash_count)
+			var dash_position := a.lerp(b, dash_t) + Vector3(0, 0.238, 0)
+			dash_instance.transform = Transform3D(basis, dash_position)
+			dash_instance.material_override = center_material
+			dash_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(dash_instance)
 
 
 func _add_open_triangle(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3) -> void:
@@ -337,51 +349,66 @@ func _add_open_mesh(mesh: ArrayMesh,material: Material,node_name: String) -> voi
 
 
 func _build_open_world_scenery() -> void:
-	var packed := load(TREE_MODEL_PATH) as PackedScene
+	var packed := ResourceLoader.load(TREE_MODEL_PATH) as PackedScene
 	if packed == null:
-		push_warning("Open world tree model missing: "+TREE_MODEL_PATH)
+		push_error("OPEN WORLD: uploaded tree GLB failed to load: " + TREE_MODEL_PATH)
 		return
+
 	var placements: Array[Vector3] = []
 	for path in _open_road_paths:
-		for segment in range(path.size()-1):
+		for segment in range(path.size() - 1):
 			var a: Vector3 = path[segment]
-			var b: Vector3 = path[segment+1]
-			var delta := b-a
+			var b: Vector3 = path[segment + 1]
+			var delta := b - a
 			var length := delta.length()
+			if length < 30.0:
+				continue
 			var side := delta.normalized().cross(Vector3.UP).normalized()
-			var count := int(length/34.0)
-			for n in range(1,count):
-				var base := a.lerp(b,float(n)/float(count))
-				for side_sign_value in [-1.0,1.0]:
+			var count := maxi(2, int(length / 38.0))
+			for n in range(1, count):
+				var base := a.lerp(b, float(n) / float(count))
+				for side_sign_value in [-1.0, 1.0]:
 					var side_sign: float = float(side_sign_value)
-					var p: Vector3 = base+side*side_sign*_rng.randf_range(23.0,34.0)
+					var p := base + side * side_sign * _rng.randf_range(15.0, 21.0)
 					var clear := true
 					for prior in placements:
-						if prior.distance_to(p)<18.0:
-							clear=false
+						if prior.distance_to(p) < 16.0:
+							clear = false
 							break
 					if clear:
 						placements.append(p)
+
+	var created := 0
 	for p in placements:
 		var tree := packed.instantiate() as Node3D
 		if tree == null:
 			continue
-		var bounds := _measure_vehicle_bounds(tree,Transform3D.IDENTITY)
-		if bounds.size.length()<0.01:
-			tree.free()
-			continue
+		tree.name = "UploadedTree_%03d" % created
+		tree.visible = true
+		var bounds := _measure_vehicle_bounds(tree, Transform3D.IDENTITY)
 		var up_rotation := Basis.IDENTITY
-		if bounds.size.z>bounds.size.y*1.35 and bounds.size.z>=bounds.size.x:
-			up_rotation=Basis(Vector3.RIGHT,-PI*0.5)
-		elif bounds.size.x>bounds.size.y*1.35 and bounds.size.x>=bounds.size.z:
-			up_rotation=Basis(Vector3.FORWARD,PI*0.5)
-		var oriented: AABB = bounds*Transform3D(up_rotation,Vector3.ZERO)
-		var scale_factor := _rng.randf_range(8.0,12.0)/maxf(oriented.size.y,0.01)
-		var basis := Basis(Vector3.UP,_rng.randf_range(0.0,TAU)).scaled(Vector3.ONE*scale_factor)*up_rotation
-		var final_bounds := _measure_vehicle_bounds(tree,Transform3D(basis,Vector3.ZERO))
-		var anchor := Vector3(final_bounds.position.x+final_bounds.size.x*0.5,final_bounds.position.y,final_bounds.position.z+final_bounds.size.z*0.5)
+		var tree_scale := 1.0
+		if bounds.size.length() > 0.01:
+			if bounds.size.z > bounds.size.y * 1.35 and bounds.size.z >= bounds.size.x:
+				up_rotation = Basis(Vector3.RIGHT, -PI * 0.5)
+			elif bounds.size.x > bounds.size.y * 1.35 and bounds.size.x >= bounds.size.z:
+				up_rotation = Basis(Vector3.FORWARD, PI * 0.5)
+			var oriented_bounds: AABB = bounds * Transform3D(up_rotation, Vector3.ZERO)
+			tree_scale = _rng.randf_range(8.0, 12.0) / maxf(oriented_bounds.size.y, 0.01)
+		else:
+			push_warning("OPEN WORLD: tree GLB has no measurable mesh bounds; using its imported scale.")
+
+		var yaw := _rng.randf_range(0.0, TAU)
+		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale) * up_rotation
+		var final_bounds := _measure_vehicle_bounds(tree, Transform3D(basis, Vector3.ZERO))
+		var ground_y := 0.0
+		if final_bounds.size.length() > 0.01:
+			ground_y = -final_bounds.position.y
 		add_child(tree)
-		tree.transform=Transform3D(basis,p-anchor)
+		tree.transform = Transform3D(basis, Vector3(p.x, ground_y, p.z))
+		_set_geometry_shadow(tree, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		created += 1
+	print("OPEN WORLD: uploaded tree GLB instantiated: ", created, " / ", placements.size())
 
 
 func _spawn_open_world_car() -> void:
