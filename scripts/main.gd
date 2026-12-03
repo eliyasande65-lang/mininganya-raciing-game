@@ -7,8 +7,8 @@ const HudScript := preload("res://scripts/hud.gd")
 
 const TRACK_A := 260.0        # half-width of the oval track (metres)
 const TRACK_B := 200.0        # half-depth of the oval
-const ROAD_W := 16.0
-const ROAD_MODEL_PATH := "res://Texture/road/road__avenue__street.glb"
+const ROAD_W := 10.5
+const ROAD_MODEL_PATH := "res://Texture/road/american_road (1).glb"
 const TREE_MODEL_PATH := "res://assets/trees/tree.glb"
 const TREE_ANIMATED_MODEL_PATH := "res://assets/trees/tree_animate.glb"
 const SEGMENTS := 96
@@ -243,10 +243,11 @@ func _build_road() -> void:
 	# Prefer the uploaded road GLB; keep the ribbon as a safe fallback.
 	var imported_ok := _build_imported_road_segments()
 	if not imported_ok:
+		# Procedural asphalt is only a fallback when the uploaded GLB is absent.
+		# Never paint markings over an imported road: its GLB owns its complete
+		# surface, materials, lane markings and road-edge details.
+		push_warning("Using plain fallback road because the American road GLB did not load.")
 		_ribbon(0.0, ROAD_W, Color(0.09, 0.09, 0.10), 0.025)
-	_ribbon(ROAD_W * 0.5 - 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.14)
-	_ribbon(-ROAD_W * 0.5 + 0.5, 0.4, Color(0.95, 0.95, 0.95), 0.14)
-	_ribbon(0.0, 0.3, Color(0.95, 0.8, 0.1), 0.15, true)
 
 
 func _build_imported_road_segments() -> bool:

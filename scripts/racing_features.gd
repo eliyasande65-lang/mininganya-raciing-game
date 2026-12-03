@@ -5,7 +5,7 @@ extends Node
 const ENGINE_RATE := 22050
 const TRACK_A := 260.0
 const TRACK_B := 200.0
-const ROAD_W := 16.0
+const ROAD_W := 10.5
 const AI_COUNT := 7
 const OPPONENT_MODEL_PATHS := [
 	"res://assets/vehicles/user/1985_ferrari_288_gto.glb",
@@ -63,7 +63,8 @@ func _initialize_features() -> void:
 	_build_finish_line()
 	_add_soft_car_shadow()
 	_open_junction_wall_gaps()
-	_build_junction_roads()
+	# Do not draw procedural branch-road ribbons over the uploaded complete GLB road.
+	# Modular junction GLBs will be placed only after their imported dimensions/orientations are verified.
 	_apply_grass_visual()
 	_build_settings_ui()
 	main.hud.set_race_position(1, AI_COUNT + 1)
@@ -215,8 +216,8 @@ func _make_ai_car(root: Node3D, color: Color) -> void:
 		model.position.y = 0.1
 		return
 	# Match scripts/car.gd exactly: all racers have the same target envelope.
-	var fit := minf(5.2 / maxf(bounds.size.z, 0.01), 2.3 / maxf(bounds.size.x, 0.01))
-	fit = minf(fit, 2.05 / maxf(bounds.size.y, 0.01))
+	# Match the player's revised footprint fit; preserve natural model height.
+	var fit := minf(5.5 / maxf(bounds.size.z, 0.01), 2.45 / maxf(bounds.size.x, 0.01))
 	model.scale = Vector3.ONE * fit
 	model.position.y = -bounds.position.y * fit - 0.58
 
@@ -560,12 +561,17 @@ func _build_settings_ui() -> void:
 	add_child(ui_layer)
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.mouse_filter = Control.MOUSE_FILTER_PASS
 	ui_layer.add_child(root)
 	var button := Button.new()
 	button.text = "⚙  SETTINGS"
-	button.position = Vector2(-166, 16)
 	button.size = Vector2(150, 54)
+	button.anchor_left = 1.0
+	button.anchor_right = 1.0
+	button.offset_left = -475
+	button.offset_right = -315
+	button.offset_top = 16
+	button.offset_bottom = 72
 	button.add_theme_font_size_override("font_size", 18)
 	var settings_button_style := StyleBoxFlat.new()
 	settings_button_style.bg_color = Color(0.055, 0.065, 0.10, 0.92)
@@ -575,8 +581,6 @@ func _build_settings_ui() -> void:
 	button.add_theme_stylebox_override("normal", settings_button_style)
 	button.add_theme_stylebox_override("hover", settings_button_style)
 	button.add_theme_stylebox_override("pressed", settings_button_style)
-	button.anchor_left = 1.0
-	button.anchor_right = 1.0
 	button.add_theme_font_size_override("font_size", 20)
 	button.pressed.connect(_toggle_settings)
 	root.add_child(button)

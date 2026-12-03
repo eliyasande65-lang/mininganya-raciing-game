@@ -168,8 +168,9 @@ func _load_selected_car_model() -> void:
 		model.scale = Vector3.ONE * 0.5
 		model.position.y = 0.1
 		return
-	var fit := minf(5.2 / maxf(bounds.size.z, 0.01), 2.3 / maxf(bounds.size.x, 0.01))
-	fit = minf(fit, 2.05 / maxf(bounds.size.y, 0.01))
+	# Fit by the real vehicle footprint. Do not clamp by imported roof height:
+	# some GLBs include roof racks/spoilers which were shrinking the whole car.
+	var fit := minf(5.5 / maxf(bounds.size.z, 0.01), 2.45 / maxf(bounds.size.x, 0.01))
 	model.scale = Vector3.ONE * fit
 	# VehicleWheel3D axles sit at the body origin; drop the visual by the
 	# physical wheel radius plus rest length so tyres meet the road.
