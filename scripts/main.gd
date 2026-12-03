@@ -287,10 +287,11 @@ func _add_open_road(points: Array, width: float) -> void:
 		var rb := b - side*half
 		_add_open_triangle(asphalt,la,ra,lb)
 		_add_open_triangle(asphalt,ra,rb,lb)
-		for edge_sign in [-1.0,1.0]:
-			var e0 := a + side*edge_sign*(half-0.28) + Vector3(0,0.065,0)
-			var e1 := b + side*edge_sign*(half-0.28) + Vector3(0,0.065,0)
-			var edge_width := side*0.09
+		for edge_sign_value in [-1.0,1.0]:
+			var edge_sign: float = float(edge_sign_value)
+			var e0: Vector3 = a + side*edge_sign*(half-0.28) + Vector3(0,0.065,0)
+			var e1: Vector3 = b + side*edge_sign*(half-0.28) + Vector3(0,0.065,0)
+			var edge_width: Vector3 = side*0.09
 			_add_open_triangle(edges,e0+edge_width,e0-edge_width,e1+edge_width)
 			_add_open_triangle(edges,e0-edge_width,e1-edge_width,e1+edge_width)
 		var length := a.distance_to(b)
@@ -302,7 +303,7 @@ func _add_open_road(points: Array, width: float) -> void:
 			var t1 := minf(1.0,t0+0.42/float(dash_count))
 			var c0 := a.lerp(b,t0)+Vector3(0,0.072,0)
 			var c1 := a.lerp(b,t1)+Vector3(0,0.072,0)
-			var dash_width := side*0.09
+			var dash_width: Vector3 = side*0.09
 			_add_open_triangle(centerline,c0+dash_width,c0-dash_width,c1+dash_width)
 			_add_open_triangle(centerline,c0-dash_width,c1-dash_width,c1+dash_width)
 	_add_open_mesh(asphalt.commit(),_mat(Color(0.075,0.078,0.085),0.92),"OpenWorld_Asphalt")
@@ -348,8 +349,9 @@ func _build_open_world_scenery() -> void:
 			var count := int(length/34.0)
 			for n in range(1,count):
 				var base := a.lerp(b,float(n)/float(count))
-				for sign in [-1.0,1.0]:
-					var p := base+side*sign*_rng.randf_range(23.0,34.0)
+				for side_sign_value in [-1.0,1.0]:
+					var side_sign: float = float(side_sign_value)
+					var p: Vector3 = base+side*side_sign*_rng.randf_range(23.0,34.0)
 					var clear := true
 					for prior in placements:
 						if prior.distance_to(p)<18.0:
