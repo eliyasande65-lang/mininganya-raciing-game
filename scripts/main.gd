@@ -268,7 +268,7 @@ func _build_imported_road_segments() -> bool:
 	# GLB's internal orientation makes X the width, Y thickness, and Z length.
 	var local_center := bounds.position + bounds.size * 0.5
 	var width_scale := ROAD_W / maxf(bounds.size.x, 0.01)
-	var thickness_scale := 0.08 / maxf(bounds.size.y, 0.01)
+	var thickness_scale := width_scale # Preserve the GLB's real vertical profile; never flatten the road.
 	const ROAD_TILES := 96
 	for i in ROAD_TILES:
 		var t0 := TAU * float(i) / float(ROAD_TILES)
