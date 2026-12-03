@@ -41,6 +41,8 @@ var _countdown := 3.0
 var _ai: Array[Dictionary] = []
 var _ai_model_counter := 0
 var _race_message_time := 0.0
+var _player_shadow: MeshInstance3D
+var _ai_shadows: Array[MeshInstance3D] = []
 
 
 func _ready() -> void:
@@ -108,6 +110,7 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(main) or not is_instance_valid(main.car):
 		return
 	_update_engine_audio(delta)
+	_update_car_shadows()
 	_update_race_start(delta)
 	if _race_state == 2:
 		_update_player_position()
@@ -183,6 +186,9 @@ func _build_ai_grid() -> void:
 		var lane: float = lanes[i]
 		racer.global_transform = main.track_xform(t, lane, 0.0)
 		_ai.append({"node": racer, "t": t, "lane": lane, "speed": 20.0 + float(i % 4) * 1.8, "progress": progress})
+		var ai_shadow := _create_ground_shadow("AI_GroundShadow_%02d" % (i + 1), Vector2(3.0, 5.0))
+		main.add_child(ai_shadow)
+		_ai_shadows.append(ai_shadow)
 
 
 func _make_ai_car(root: Node3D, color: Color) -> void:
@@ -199,7 +205,10 @@ func _make_ai_car(root: Node3D, color: Color) -> void:
 		return
 	model.name = "ImportedOpponentCar"
 	root.add_child(model)
+	model.visible = true
+	_set_ai_model_shadows(model)
 	_tint_model_paint(model, color)
+	print("AI CAR LOADED: ", model_path)
 	var bounds := _measure_ai_model_bounds(model, Transform3D.IDENTITY)
 	if bounds.size.length() < 0.01:
 		model.scale = Vector3.ONE * 0.5
@@ -229,6 +238,13 @@ func _tint_model_paint(node: Node, color: Color) -> void:
 				mesh_instance.set_surface_override_material(surface, painted)
 	for child in node.get_children():
 		_tint_model_paint(child, color)
+
+
+func _set_ai_model_shadows(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_set_ai_model_shadows(child)
 
 
 func _measure_ai_model_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
@@ -368,14 +384,13 @@ func _build_finish_line() -> void:
 	holder.add_child(label)
 
 
-func _add_soft_car_shadow() -> void:
+func _create_ground_shadow(shadow_name: String, size: Vector2) -> MeshInstance3D:
 	var shadow := MeshInstance3D.new()
-	shadow.name = "SoftGroundContactShadow"
+	shadow.name = shadow_name
 	var quad := QuadMesh.new()
-	quad.size = Vector2(3.2, 5.2)
+	quad.size = size
 	shadow.mesh = quad
 	shadow.rotation.x = -PI * 0.5
-	shadow.position.y = -0.56
 	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var shader := Shader.new()
 	shader.code = """
@@ -384,15 +399,32 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
 void fragment() {
 	vec2 p = (UV - vec2(0.5)) * 2.0;
 	float d = length(p);
-	float alpha = (1.0 - smoothstep(0.10, 1.0, d)) * 0.30;
-	ALBEDO = vec3(0.015, 0.02, 0.025);
+	float alpha = (1.0 - smoothstep(0.08, 1.0, d)) * 0.34;
+	ALBEDO = vec3(0.012, 0.014, 0.018);
 	ALPHA = alpha;
 }
 """
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	shadow.material_override = material
-	main.car.add_child(shadow)
+	return shadow
+
+
+func _add_soft_car_shadow() -> void:
+	_player_shadow = _create_ground_shadow("PlayerGroundContactShadow", Vector2(3.2, 5.2))
+	main.add_child(_player_shadow)
+	_update_car_shadows()
+
+
+func _update_car_shadows() -> void:
+	if is_instance_valid(_player_shadow) and is_instance_valid(main.car):
+		_player_shadow.global_position = Vector3(main.car.global_position.x, 0.035, main.car.global_position.z)
+		_player_shadow.rotation.y = main.car.global_rotation.y
+	for i in mini(_ai.size(), _ai_shadows.size()):
+		var racer: CharacterBody3D = _ai[i]["node"]
+		if is_instance_valid(racer) and is_instance_valid(_ai_shadows[i]):
+			_ai_shadows[i].global_position = Vector3(racer.global_position.x, 0.035, racer.global_position.z)
+			_ai_shadows[i].rotation.y = racer.global_rotation.y
 
 
 func _open_junction_wall_gaps() -> void:

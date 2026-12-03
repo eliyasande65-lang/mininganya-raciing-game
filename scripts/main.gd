@@ -182,7 +182,17 @@ func _build_ground() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(2400, 2400)
 	mi.mesh = plane
-	mi.material_override = _mat(Color(0.22, 0.45, 0.2), 1.0)
+	var ground_material := StandardMaterial3D.new()
+	ground_material.albedo_color = Color.WHITE
+	ground_material.roughness = 1.0
+	ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var grass_texture := load("res://Texture/patchy-grass-and-dirt-2k.jpg") as Texture2D
+	if grass_texture != null:
+		ground_material.albedo_texture = grass_texture
+		ground_material.uv1_scale = Vector3(180.0, 180.0, 1.0)
+	else:
+		push_error("REQUIRED GRASS TEXTURE MISSING: res://Texture/patchy-grass-and-dirt-2k.jpg")
+	mi.material_override = ground_material
 	add_child(mi)
 
 
