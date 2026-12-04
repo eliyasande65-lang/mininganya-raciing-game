@@ -1,32 +1,26 @@
-# MINI NGANYA (starter)
+# MINI NGANYA - update (new world, your 3 cars, real tyres, sound)
 
-## Open it
-1. Run Godot. In the Project Manager click **Import**, pick `project.godot`, then **Import & Edit**.
-2. Press **F5** (or the Play button, top right) to run the game.
+## How to install this update
+1. Unzip this over your project / GitHub repo (keep your `assets` and `Texture` folders).
+2. DELETE the old file `scripts/racing_features.gd` (no longer used).
+3. Commit everything, including `Texture/patchy-grass-and-dirt-2k.jpg.import`
+   (it turns on mipmaps for the grass so it does not shimmer, and compresses it for phones).
+4. The GitHub Action builds the APK as before.
 
-## Controls (PC)
-W / Up = accelerate, S / Down = brake and reverse, A D / Left Right = steer,
-Space = handbrake, R = reset car. Click GARAGE for upgrades, repair and paint.
-On a phone, the on-screen < > BRAKE GAS zones work with several fingers at once.
+## What changed
+- Cars: the player car is built from your .glb. The game turns it to face forward, scales it to
+  its real length, finds the four wheels and puts them on real suspension, so the tyres spin, steer
+  and sit exactly on the road (no floating). If a model has no separable wheels, it still works
+  but the wheels will not spin.
+- Roads: a smooth circuit plus side roads that cross it at junctions (zebra crossings, lamps,
+  houses), and a huge forest all around. Circuits: Nganya Town, Classic Oval, Mountain Run, Figure Eight
+  (SETTINGS button).
+- Computer racers: 4 real physics cars that race, dodge, bump and get damaged. Countdown, 2 laps,
+  position display, KSh prizes (1st 60,000 ... 5th 5,000). Change TOTAL_LAPS in main.gd.
+- Sound: new engine sound (revs with a gearbox feel), crashes and tyre squeal. SETTINGS has a volume slider.
+- Dealer: Jetta (free), Evoque, Ferrari. Original paint keeps the model's own colours.
 
-## Where things are
-- scripts/car.gd        car physics, upgrades, damage
-- scripts/main.gd       track, scenery, camera, race and KSh prize
-- scripts/hud.gd        screen display, touch controls, garage
-- scripts/game_data.gd  money, upgrades, saving
-
-## Build the APK (GitHub Actions)
-1. Create a new GitHub repository and upload everything in this folder
-   (including the hidden `.github` folder and `export_presets.cfg`).
-2. Open the **Actions** tab. The "Build MINI NGANYA APK" workflow runs by itself,
-   or press **Run workflow**.
-3. When it turns green, open the run and download **MINI-NGANYA-apk** at the bottom.
-   Unzip it and install `MINI-NGANYA.apk` on your phone.
-
-## Cars and circuits
-- Open **SETTINGS** to choose Classic Oval, Mountain Run, City Junctions, or Figure Eight. Selecting a circuit reloads the race using the saved choice.
-- From Settings, choose **OPEN GARAGE / CAR DEALER** to buy or select vehicles. Rally Sport is the starter car; ownership and the selected car are saved.
-- Vehicle models are in `assets/vehicles/user/`; opponent and parked-car models are in `assets/vehicles/opponentsrandomcars/`.
-
-## Tree asset status
-The `assets/trees` folder currently contains only `trees9.mtl`; its OBJ geometry and referenced `Texture` images are not present. The game therefore uses its built-in tree scenery until those files are added.
+## Where to tweak (all in scripts/game_data.gd)
+- CAR_CATALOG: price, speed, grip, crash toughness, mass, and
+  `length` (metres; use if a car looks too big/small), `yaw` (set 180 if a car drives backwards).
+- TREE_MODEL, TREE_ANIMATED_MODEL, ROAD_MODEL, GRASS_TEXTURE: file paths of your world assets.

@@ -1,120 +1,159 @@
 extends Node3D
-## Builds the whole world in code: track, scenery, car, camera, race logic.
-## Race: drive through the glowing gates in order. Finish a lap to win KSh.
+## Sets up the world, the cars, the camera and the race rules.
+## Race: line up on the grid, 3-2-1-GO, drive the laps through the glowing
+## gates, finish ahead of the computer racers to win KSh.
 
 const CarScript := preload("res://scripts/car.gd")
+const RivalScript := preload("res://scripts/rival.gd")
 const HudScript := preload("res://scripts/hud.gd")
+const WorldScript := preload("res://scripts/world.gd")
 
-const TRACK_A := 260.0        # half-width of the oval track (metres)
-const TRACK_B := 200.0        # half-depth of the oval
-const ROAD_W := 10.5
-const ROAD_MODEL_PATH := "res://Texture/road/american_road (1).glb"
-const TREE_MODEL_PATH := "res://assets/trees/tree.glb"
-const TREE_ANIMATED_MODEL_PATH := "res://assets/trees/tree_animate.glb"
-const SEGMENTS := 96
-const WALL_OFFSET := 15.0
-const PARKED_MODEL_PATHS := [
-	"res://assets/vehicles/user/1985_ferrari_288_gto.glb",
-	"res://assets/vehicles/user/2023_land_rover_range_rover_evoque.glb",
-	"res://assets/vehicles/user/2025_volkswagen_jetta_gli.glb"
-]
-const BASE_PRIZE := 15000     # KSh for finishing a lap
-const BONUS_PER_SECOND := 400 # KSh per second faster than PAR_TIME
-const PAR_TIME := 90.0
+const TOTAL_LAPS := 2                 # laps per race (change me!)
+const PRIZES := [60000, 35000, 20000, 10000, 5000]   # KSh for 1st..5th place
+const RIVAL_CARS := ["police", "suv", "pickup", "suv"]
+const RIVAL_COLORS := [Color(0.85, 0.1, 0.1), Color(0.1, 0.3, 0.85), Color(0.95, 0.75, 0.05), Color(0.92, 0.92, 0.92)]
+const RIVAL_SKILL := [0.97, 0.94, 0.91, 0.88]
+const RIVAL_AGGRESSION := [0.9, 0.6, 0.3, 0.75]
+const GATE_FRACTIONS := [0.0, 0.25, 0.5, 0.75]
+
+const GRASS_SHADER := """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+varying vec3 world_position;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+float noise2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void vertex() {
+	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec2 p = world_position.xz;
+	float broad = noise2(p * 0.02);
+	float mid = noise2(p * 0.35);
+	float fine = noise2(p * 2.4);
+	vec3 grass = mix(vec3(0.08, 0.2, 0.05), vec3(0.24, 0.40, 0.09), broad);
+	grass = mix(grass, vec3(0.31, 0.43, 0.13), mid * 0.3);
+	grass *= 0.84 + fine * 0.3;
+	ALBEDO = grass;
+	ROUGHNESS = 1.0;
+}
+"""
+
+const GRASS_TEX_SHADER := """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+uniform sampler2D grass_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+varying vec3 world_position;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+float noise2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void vertex() {
+	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec2 p = world_position.xz;
+	vec3 a = texture(grass_tex, p * 0.09).rgb;                       // one tile = ~11 m
+	vec3 b = texture(grass_tex, p * 0.023 + vec2(0.37, 0.61)).rgb;   // big patches hide the repeat
+	vec3 c = mix(a, b, 0.4);
+	float tone = 0.88 + 0.24 * noise2(p * 0.02);
+	ALBEDO = c * tone;
+	ROUGHNESS = 1.0;
+}
+"""
 
 var car
 var hud
 var camera: Camera3D
+var world
 var gates: Array[Area3D] = []
 var gate_mats: Array[StandardMaterial3D] = []
 
-var lap_running := false
-var lap_time := 0.0
-var next_gate := 1                  # gates 1..3 are checkpoints, 0 is start/finish
+var racers: Array = []              # [player, rival1..rival4]
+var race_state := {}                # car -> progress info
+var state := "countdown"            # countdown / racing / finished
+var countdown := 4.0
+var _last_count_shown := -1
+var finished_count := 0
+var race_time := 0.0
 var last_safe_xform: Transform3D
 var _cam_dir := Vector3.FORWARD
-var camera_follow_distance := 10.5
+var _shake := 0.0
 var _rng := RandomNumberGenerator.new()
-var _route_points: Array[Vector3] = []
-var _parked_model_index := 0
 
 
 func _ready() -> void:
 	_rng.seed = 2026
 	_build_environment()
-	_build_ground()
-	_build_open_world_network()
-	_build_open_world_scenery()
-	_spawn_open_world_car()
-	_build_camera()
+	world = WorldScript.new()
+	add_child(world)
+	world.build(GameData.track_name, _make_grass_material())
+	_build_obstacles()
+	_build_gates()
 	_build_hud()
+	_spawn_racers()
+	_build_camera()
 	GameData.garage_changed.connect(_on_garage_changed)
-	hud.show_message("OPEN WORLD\nExplore the connected roads. No laps, no boundaries.", 6.0)
+	_start_race()
+	hud.show_message("MINI NGANYA\nBeat 4 rivals to win KSh!", 3.0)
+
+
+## Grass: your 2K jpg when it is there, otherwise a procedural look.
+func _make_grass_material() -> Material:
+	var sm := ShaderMaterial.new()
+	var sh := Shader.new()
+	var tex: Texture2D = null
+	if ResourceLoader.exists(GameData.GRASS_TEXTURE):
+		tex = load(GameData.GRASS_TEXTURE) as Texture2D
+	if tex != null:
+		sh.code = GRASS_TEX_SHADER
+		sm.shader = sh
+		sm.set_shader_parameter("grass_tex", tex)
+	else:
+		sh.code = GRASS_SHADER
+		sm.shader = sh
+	return sm
 
 
 # ------------------------------------------------------------ track maths --
-func _make_route_points() -> Array[Vector3]:
-	var points: Array[Vector3] = []
-	match GameData.track_name:
-		"mountain":
-			points = [
-				Vector3(-220, 0, -130), Vector3(-165, 0, -190), Vector3(-35, 0, -155),
-				Vector3(70, 0, -205), Vector3(190, 0, -155), Vector3(235, 0, -45),
-				Vector3(145, 0, 15), Vector3(220, 0, 135), Vector3(90, 0, 195),
-				Vector3(-60, 0, 145), Vector3(-205, 0, 175), Vector3(-240, 0, 35)
-			]
-		"city":
-			points = [
-				Vector3(-230, 0, -160), Vector3(-85, 0, -160), Vector3(-25, 0, -85),
-				Vector3(105, 0, -160), Vector3(220, 0, -125), Vector3(220, 0, 80),
-				Vector3(130, 0, 155), Vector3(0, 0, 155), Vector3(-90, 0, 75),
-				Vector3(-230, 0, 115), Vector3(-230, 0, -20), Vector3(-105, 0, -20)
-			]
-		"figure8":
-			points = [
-				Vector3(-220, 0, 0), Vector3(-145, 0, -145), Vector3(0, 0, 0),
-				Vector3(145, 0, -145), Vector3(220, 0, 0), Vector3(145, 0, 145),
-				Vector3(0, 0, 0), Vector3(-145, 0, 145)
-			]
-	return points
-
-
-func _sample_route_raw(t: float) -> Vector3:
-	if _route_points.is_empty():
-		return Vector3(TRACK_A * cos(t), 0.0, TRACK_B * sin(t))
-	var count := _route_points.size()
-	var u := fposmod(t, TAU) / TAU * float(count)
-	var index := floori(u)
-	var blend := u - float(index)
-	var p0 := _route_points[(index - 1 + count) % count]
-	var p1 := _route_points[index % count]
-	var p2 := _route_points[(index + 1) % count]
-	var p3 := _route_points[(index + 2) % count]
-	var blend2 := blend * blend
-	var blend3 := blend2 * blend
-	return 0.5 * ((2.0 * p1) + (-p0 + p2) * blend + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * blend2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * blend3)
-
-
 func track_pos(t: float, off: float = 0.0) -> Vector3:
-	if _route_points.is_empty():
-		return Vector3((TRACK_A + off) * cos(t), 0.0, (TRACK_B + off) * sin(t))
-	var center := _sample_route_raw(t)
-	if absf(off) > 0.001:
-		center += track_tangent(t).cross(Vector3.UP).normalized() * off
-	return center
+	return world.pos_at(t) + world.normal_at(t) * off
 
 
-func track_tangent(t: float) -> Vector3:
-	if _route_points.is_empty():
-		return Vector3(-TRACK_A * sin(t), 0.0, TRACK_B * cos(t)).normalized()
-	var step := 0.001
-	return (_sample_route_raw(t + step) - _sample_route_raw(t - step)).normalized()
-
-
-## A transform that sits on the track with its +Z (car forward) along the road.
 func track_xform(t: float, off: float = 0.0, y: float = 0.0) -> Transform3D:
 	var p := track_pos(t, off) + Vector3(0, y, 0)
-	return Transform3D(Basis.looking_at(-track_tangent(t), Vector3.UP), p)
+	return Transform3D(Basis.looking_at(-world.tangent_at(t), Vector3.UP), p)
+
+
+func nearest_t(p: Vector3, hint: float = -1.0) -> float:
+	return world.nearest_t(p, hint)
+
+
+func curvature_at(t: float) -> float:
+	return world.curvature_at(t)
+
+
+func road_normal(t: float) -> Vector3:
+	return world.normal_at(t)
 
 
 # ---------------------------------------------------------- world building --
@@ -128,9 +167,9 @@ func _mat(color: Color, rough: float = 0.9, metal: float = 0.0) -> StandardMater
 
 func _build_environment() -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.25, 0.45, 0.8)
-	sky_mat.sky_horizon_color = Color(0.7, 0.8, 0.9)
-	sky_mat.ground_horizon_color = Color(0.7, 0.8, 0.9)
+	sky_mat.sky_top_color = Color(0.22, 0.45, 0.82)
+	sky_mat.sky_horizon_color = Color(0.72, 0.82, 0.92)
+	sky_mat.ground_horizon_color = Color(0.72, 0.82, 0.92)
 	sky_mat.ground_bottom_color = Color(0.35, 0.45, 0.35)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
@@ -141,463 +180,52 @@ func _build_environment() -> void:
 	env.ambient_light_energy = 0.9
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.7, 0.8, 0.9)
-	env.fog_density = 0.0012
+	env.fog_light_color = Color(0.72, 0.82, 0.92)
+	env.fog_density = 0.0009
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, -35, 0)
-	sun.light_size = 2.0
-	sun.light_energy = 1.2
+	sun.rotation_degrees = Vector3(-52, -35, 0)
+	sun.light_energy = 1.25
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 48.0
-	sun.shadow_bias = 0.035
-	sun.shadow_normal_bias = 1.0
-	sun.shadow_blur = 2.0
-	sun.shadow_opacity = 0.72
+	sun.directional_shadow_max_distance = 110.0
+	sun.shadow_blur = 1.5
 	add_child(sun)
 
 
-func _build_ground() -> void:
-	var body := StaticBody3D.new()
-	var pm := PhysicsMaterial.new()
-	pm.friction = 1.0
-	body.physics_material_override = pm
-	var cs := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(2400, 2, 2400)
-	cs.shape = shape
-	cs.position = Vector3(0, -1, 0)
-	body.add_child(cs)
-	add_child(body)
-
-	var mi := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(2400, 2400)
-	mi.mesh = plane
-	var ground_material := StandardMaterial3D.new()
-	ground_material.albedo_color = Color(0.78, 0.82, 0.72)
-	ground_material.roughness = 1.0
-	ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	var grass_texture := load("res://Texture/patchy-grass-and-dirt-2k.jpg") as Texture2D
-	if grass_texture != null:
-		ground_material.albedo_texture = grass_texture
-		ground_material.uv1_scale = Vector3(105.0, 105.0, 1.0)
-	else:
-		push_error("REQUIRED GRASS TEXTURE MISSING: res://Texture/patchy-grass-and-dirt-2k.jpg")
-	mi.material_override = ground_material
-	add_child(mi)
-
-
-## One smooth ribbon of triangles that follows the oval. [offset] moves it
-## sideways, [width] is how wide it is. One mesh = one draw call (fast on phones).
-func _ribbon(offset: float, width: float, color: Color, y: float, dashed: bool = false) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half := width * 0.5
-	for i in SEGMENTS:
-		if dashed and i % 2 == 1:
-			continue
-		var t0 := TAU * float(i) / SEGMENTS
-		var t1 := TAU * float(i + 1) / SEGMENTS
-		var c0 := track_pos(t0, offset)
-		var c1 := track_pos(t1, offset)
-		var n0 := track_tangent(t0).cross(Vector3.UP) * half
-		var n1 := track_tangent(t1).cross(Vector3.UP) * half
-		var a := c0 + n0 + Vector3(0, y, 0)
-		var b := c0 - n0 + Vector3(0, y, 0)
-		var c := c1 + n1 + Vector3(0, y, 0)
-		var d := c1 - n1 + Vector3(0, y, 0)
-		_tri(st, a, b, c)
-		_tri(st, b, d, c)
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = _mat(color, 0.85)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-
-
-func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
-	# Godot draws the side whose vertices go clockwise. Make sure that's the top.
-	var n := (b - a).cross(c - a)
-	if n.y > 0.0:
-		var tmp := b
-		b = c
-		c = tmp
-	st.set_normal(Vector3.UP)
-	st.add_vertex(a)
-	st.set_normal(Vector3.UP)
-	st.add_vertex(b)
-	st.set_normal(Vector3.UP)
-	st.add_vertex(c)
-
-
-
-var _open_road_paths: Array = []
-
-
-func _build_open_world_network() -> void:
-	# Connected open-world street graph. Each road section is a BoxMesh so
-	# it cannot disappear from SurfaceTool winding/back-face issues.
-	_open_road_paths = [
-		[Vector3(-520,0,0),Vector3(-360,0,0),Vector3(-180,0,0),Vector3(0,0,0),Vector3(180,0,0),Vector3(360,0,0),Vector3(520,0,0)],
-		[Vector3(0,0,-520),Vector3(0,0,-350),Vector3(0,0,-180),Vector3(0,0,0),Vector3(0,0,180),Vector3(0,0,350),Vector3(0,0,520)],
-		[Vector3(0,0,-180),Vector3(95,0,-235),Vector3(210,0,-285),Vector3(360,0,-285),Vector3(485,0,-220)],
-		[Vector3(0,0,180),Vector3(-95,0,235),Vector3(-220,0,295),Vector3(-370,0,295),Vector3(-485,0,225)],
-		[Vector3(180,0,0),Vector3(180,0,-95),Vector3(285,0,-95),Vector3(390,0,-95),Vector3(390,0,0),Vector3(390,0,105),Vector3(285,0,105),Vector3(180,0,105),Vector3(180,0,0)],
-		[Vector3(-180,0,0),Vector3(-180,0,110),Vector3(-285,0,110),Vector3(-390,0,110),Vector3(-390,0,0),Vector3(-390,0,-110),Vector3(-285,0,-110),Vector3(-180,0,-110),Vector3(-180,0,0)],
-		[Vector3(-520,0,-250),Vector3(-420,0,-330),Vector3(-300,0,-370),Vector3(-180,0,-330),Vector3(-95,0,-255),Vector3(0,0,-180)],
-		[Vector3(0,0,350),Vector3(115,0,405),Vector3(245,0,435),Vector3(370,0,405),Vector3(520,0,330)]
-	]
-	for path in _open_road_paths:
-		_add_open_road(path, 13.0)
-	# Broad, flat junction surfaces join the intersecting road strips.
-	for junction in [Vector3.ZERO,Vector3(180,0,0),Vector3(-180,0,0),Vector3(0,0,-180),Vector3(0,0,180)]:
-		var junction_mesh := BoxMesh.new()
-		junction_mesh.size = Vector3(26.0, 0.20, 26.0)
-		var junction_instance := MeshInstance3D.new()
-		junction_instance.name = "OpenWorld_Junction"
-		junction_instance.mesh = junction_mesh
-		junction_instance.position = junction + Vector3(0, 0.12, 0)
-		junction_instance.material_override = _mat(Color(0.075, 0.078, 0.085), 0.92)
-		junction_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(junction_instance)
-	print("OPEN WORLD: road graph created; routes=", _open_road_paths.size())
-
-
-func _add_open_road(points: Array, width: float) -> void:
-	var asphalt_material := _mat(Color(0.075, 0.078, 0.085), 0.92)
-	var marking_material := _mat(Color(0.92, 0.93, 0.88), 0.72)
-	var center_material := _mat(Color(0.96, 0.72, 0.12), 0.72)
-	for i in range(points.size() - 1):
-		var a: Vector3 = points[i]
-		var b: Vector3 = points[i + 1]
-		var delta := b - a
-		var segment_length := delta.length()
-		if segment_length < 1.0:
-			continue
-		var direction := delta / segment_length
-		var basis := Basis.looking_at(direction, Vector3.UP)
-		var midpoint := (a + b) * 0.5
-
-		var road_mesh := BoxMesh.new()
-		road_mesh.size = Vector3(width, 0.20, segment_length + 0.6)
-		var road_instance := MeshInstance3D.new()
-		road_instance.name = "OpenWorld_RoadSegment"
-		road_instance.mesh = road_mesh
-		road_instance.transform = Transform3D(basis, midpoint + Vector3(0, 0.12, 0))
-		road_instance.material_override = asphalt_material
-		road_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(road_instance)
-
-		# Solid white edge lines are separate thin boxes, safely above asphalt.
-		for edge_sign_value in [-1.0, 1.0]:
-			var edge_sign: float = float(edge_sign_value)
-			var edge_mesh := BoxMesh.new()
-			edge_mesh.size = Vector3(0.16, 0.025, segment_length)
-			var edge_instance := MeshInstance3D.new()
-			edge_instance.name = "OpenWorld_RoadEdge"
-			edge_instance.mesh = edge_mesh
-			var edge_local := Vector3(edge_sign * (width * 0.5 - 0.32), 0.235, 0)
-			edge_instance.transform = Transform3D(basis, midpoint + basis * edge_local)
-			edge_instance.material_override = marking_material
-			edge_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(edge_instance)
-
-		# Broken centre line follows each individual road segment.
-		var dash_count := maxi(1, int(segment_length / 12.0))
-		for dash in range(dash_count):
-			if dash % 2 == 1:
-				continue
-			var dash_length := minf(4.2, segment_length / float(dash_count) * 0.72)
-			var dash_mesh := BoxMesh.new()
-			dash_mesh.size = Vector3(0.14, 0.025, dash_length)
-			var dash_instance := MeshInstance3D.new()
-			dash_instance.name = "OpenWorld_CentreDash"
-			dash_instance.mesh = dash_mesh
-			var dash_t := (float(dash) + 0.5) / float(dash_count)
-			var dash_position := a.lerp(b, dash_t) + Vector3(0, 0.238, 0)
-			dash_instance.transform = Transform3D(basis, dash_position)
-			dash_instance.material_override = center_material
-			dash_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(dash_instance)
-
-
-func _add_open_triangle(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3) -> void:
-	if (b-a).cross(c-a).y < 0.0:
-		var swap := b
-		b = c
-		c = swap
-	st.set_normal(Vector3.UP)
-	st.add_vertex(a)
-	st.set_normal(Vector3.UP)
-	st.add_vertex(b)
-	st.set_normal(Vector3.UP)
-	st.add_vertex(c)
-
-
-func _add_open_mesh(mesh: ArrayMesh,material: Material,node_name: String) -> void:
-	var instance := MeshInstance3D.new()
-	instance.name = node_name
-	instance.mesh = mesh
-	instance.material_override = material
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(instance)
-
-
-func _build_open_world_scenery() -> void:
-	var packed := ResourceLoader.load(TREE_MODEL_PATH) as PackedScene
-	if packed == null:
-		push_error("OPEN WORLD: uploaded tree GLB failed to load: " + TREE_MODEL_PATH)
-		return
-
-	var placements: Array[Vector3] = []
-	for path in _open_road_paths:
-		for segment in range(path.size() - 1):
-			var a: Vector3 = path[segment]
-			var b: Vector3 = path[segment + 1]
-			var delta := b - a
-			var length := delta.length()
-			if length < 30.0:
-				continue
-			var side := delta.normalized().cross(Vector3.UP).normalized()
-			var count := maxi(2, int(length / 38.0))
-			for n in range(1, count):
-				var base := a.lerp(b, float(n) / float(count))
-				for side_sign_value in [-1.0, 1.0]:
-					var side_sign: float = float(side_sign_value)
-					var p := base + side * side_sign * _rng.randf_range(15.0, 21.0)
-					var clear := true
-					for prior in placements:
-						if prior.distance_to(p) < 16.0:
-							clear = false
-							break
-					if clear:
-						placements.append(p)
-
-	var created := 0
-	for p in placements:
-		var tree := packed.instantiate() as Node3D
-		if tree == null:
-			continue
-		tree.name = "UploadedTree_%03d" % created
-		tree.visible = true
-		var bounds := _measure_vehicle_bounds(tree, Transform3D.IDENTITY)
-		var up_rotation := Basis.IDENTITY
-		var tree_scale := 1.0
-		if bounds.size.length() > 0.01:
-			if bounds.size.z > bounds.size.y * 1.35 and bounds.size.z >= bounds.size.x:
-				up_rotation = Basis(Vector3.RIGHT, -PI * 0.5)
-			elif bounds.size.x > bounds.size.y * 1.35 and bounds.size.x >= bounds.size.z:
-				up_rotation = Basis(Vector3.FORWARD, PI * 0.5)
-			var oriented_bounds: AABB = bounds * Transform3D(up_rotation, Vector3.ZERO)
-			tree_scale = _rng.randf_range(8.0, 12.0) / maxf(oriented_bounds.size.y, 0.01)
-		else:
-			push_warning("OPEN WORLD: tree GLB has no measurable mesh bounds; using its imported scale.")
-
-		var yaw := _rng.randf_range(0.0, TAU)
-		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale) * up_rotation
-		var final_bounds := _measure_vehicle_bounds(tree, Transform3D(basis, Vector3.ZERO))
-		var ground_y := 0.0
-		if final_bounds.size.length() > 0.01:
-			ground_y = -final_bounds.position.y
-		add_child(tree)
-		tree.transform = Transform3D(basis, Vector3(p.x, ground_y, p.z))
-		_set_geometry_shadow(tree, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-		created += 1
-	print("OPEN WORLD: uploaded tree GLB instantiated: ", created, " / ", placements.size())
-
-
-func _spawn_open_world_car() -> void:
-	car = CarScript.new()
-	add_child(car)
-	var direction := Vector3.RIGHT
-	var start_position := Vector3(-430,0.58,0)
-	last_safe_xform=Transform3D(Basis.looking_at(-direction,Vector3.UP),start_position)
-	car.global_transform=last_safe_xform
-	car.damaged.connect(_on_car_damaged)
-
-
-func _build_imported_road_segments() -> bool:
-	var packed := load(ROAD_MODEL_PATH) as PackedScene
-	if packed == null:
-		push_warning("Road GLB failed to load: " + ROAD_MODEL_PATH)
-		return false
-	var probe := packed.instantiate() as Node3D
-	if probe == null:
-		push_warning("Road GLB root is not Node3D")
-		return false
-	var bounds := _measure_vehicle_bounds(probe, Transform3D.IDENTITY)
-	probe.free()
-	if bounds.size.length() < 0.01 or bounds.size.x < 0.01 or bounds.size.z < 0.01:
-		push_warning("Road GLB has no measurable width/length bounds")
-		return false
-
-	# GLB's internal orientation makes X the width, Y thickness, and Z length.
-	var local_center := bounds.position + bounds.size * 0.5
-	var width_scale := ROAD_W / maxf(bounds.size.x, 0.01)
-	var thickness_scale := width_scale # Preserve the GLB's real vertical profile; never flatten the road.
-	const ROAD_TILES := 96
-	for i in ROAD_TILES:
-		var t0 := TAU * float(i) / float(ROAD_TILES)
-		var t1 := TAU * float(i + 1) / float(ROAD_TILES)
-		var center := (track_pos(t0) + track_pos(t1)) * 0.5
-		var tangent := track_tangent((t0 + t1) * 0.5)
-		var segment_length := track_pos(t0).distance_to(track_pos(t1)) + 0.25
-		var length_scale := segment_length / maxf(bounds.size.z, 0.01)
-		var yaw := atan2(-tangent.x, -tangent.z)
-		var basis := Basis(Vector3.UP, yaw).scaled(Vector3(width_scale, thickness_scale, length_scale))
-		var road := packed.instantiate() as Node3D
-		if road == null:
-			continue
-		road.name = "UploadedRoadTile_%03d" % i
-		_set_geometry_shadow(road, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-		add_child(road)
-		var road_center := center + Vector3(0, 0.04, 0)
-		road.transform = Transform3D(basis, road_center - basis * local_center)
-	return true
-
-
-func _set_geometry_shadow(node: Node, setting: int) -> void:
-	if node is GeometryInstance3D:
-		(node as GeometryInstance3D).cast_shadow = setting
-	for child in node.get_children():
-		_set_geometry_shadow(child, setting)
-
-
-func _build_walls() -> void:
-	var body := StaticBody3D.new()
-	add_child(body)
-	var wall_mat_a := _mat(Color(0.85, 0.1, 0.1))
-	var wall_mat_b := _mat(Color(0.95, 0.95, 0.95))
-	for i in SEGMENTS:
-		var t0 := TAU * float(i) / SEGMENTS
-		var t1 := TAU * float(i + 1) / SEGMENTS
-		var p0 := track_pos(t0, WALL_OFFSET)
-		var p1 := track_pos(t1, WALL_OFFSET)
-		var mid := (p0 + p1) * 0.5
-		var len := p0.distance_to(p1) + 0.6
-		var xf := Transform3D(Basis.looking_at(p1 - p0, Vector3.UP), mid + Vector3(0, 0.7, 0))
-		var cs := CollisionShape3D.new()
-		var sh := BoxShape3D.new()
-		sh.size = Vector3(1.0, 1.4, len)
-		cs.shape = sh
-		cs.transform = xf
-		body.add_child(cs)
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(1.0, 1.4, len)
-		mi.mesh = bm
-		mi.material_override = wall_mat_a if i % 2 == 0 else wall_mat_b
-		mi.transform = xf
-		mi.set_meta("track_wall_segment", i)
-		add_child(mi)
-
-
-func _multimesh(mesh: Mesh, mat: Material, xforms: Array[Transform3D]) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = xforms.size()
-	for i in xforms.size():
-		mm.set_instance_transform(i, xforms[i])
-	var inst := MultiMeshInstance3D.new()
-	inst.multimesh = mm
-	inst.material_override = mat
-	add_child(inst)
-
-
-func _build_scenery() -> void:
-	var static_tree := ResourceLoader.load(TREE_MODEL_PATH) as PackedScene
-	# Accept the hyphenated uploaded filename too; this repo currently uses underscore.
-	var animated_path := "res://assets/trees/tree-animate.glb"
-	if not ResourceLoader.exists(animated_path):
-		animated_path = TREE_ANIMATED_MODEL_PATH
-	var animated_tree := ResourceLoader.load(animated_path) as PackedScene
-	if static_tree == null and animated_tree == null:
-		push_warning("Could not load uploaded trees from assets/trees")
-		return
-
-	const TREE_COUNT := 88
-	for i in TREE_COUNT:
-		var t := TAU * float(i) / float(TREE_COUNT) + _rng.randf_range(-0.018, 0.018)
-		var side := -1.0 if i % 2 == 0 else 1.0
-		var offset := side * _rng.randf_range(ROAD_W * 0.5 + 7.0, ROAD_W * 0.5 + 22.0)
-		var p := track_pos(t, offset) + Vector3(0, 0.02, 0)
-		var packed := static_tree
-		if animated_tree != null and (i % 10 == 0 or static_tree == null):
-			packed = animated_tree
-		var tree := packed.instantiate() as Node3D
-		if tree == null:
-			continue
-		tree.name = "UploadedTree_%03d" % i
-		var bounds := _measure_vehicle_bounds(tree, Transform3D.IDENTITY)
-		if bounds.size.length() < 0.01:
-			tree.free()
-			continue
-
-		# Rotate Z-up/X-up exports into Godot Y-up, then ground from the
-		# rotated bounds so imported trees don't get culled as flat objects.
-		var up_rotation := Basis.IDENTITY
-		if bounds.size.z > bounds.size.y * 1.35 and bounds.size.z >= bounds.size.x:
-			up_rotation = Basis(Vector3.RIGHT, -PI * 0.5)
-		elif bounds.size.x > bounds.size.y * 1.35 and bounds.size.x >= bounds.size.z:
-			up_rotation = Basis(Vector3.FORWARD, PI * 0.5)
-		var oriented_bounds: AABB = bounds * Transform3D(up_rotation, Vector3.ZERO)
-		var target_height := _rng.randf_range(8.0, 12.0)
-		var tree_scale := target_height / maxf(oriented_bounds.size.y, 0.01)
-		var yaw := _rng.randf_range(0.0, TAU)
-		var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale) * up_rotation
-		# Calculate the final transformed mesh bounds and place the lowest
-		# point on the terrain; don't rely on the GLB's source pivot.
-		var final_bounds: AABB = _measure_vehicle_bounds(tree, Transform3D(basis, Vector3.ZERO))
-		if final_bounds.size.length() < 0.01:
-			tree.free()
-			continue
-		var ground_anchor := Vector3(
-			final_bounds.position.x + final_bounds.size.x * 0.5,
-			final_bounds.position.y,
-			final_bounds.position.z + final_bounds.size.z * 0.5
-		)
-		add_child(tree)
-		tree.transform = Transform3D(basis, p - ground_anchor)
-		if packed == animated_tree:
-			_start_tree_animation(tree)
-
-
-func _start_tree_animation(node: Node) -> void:
-	if node is AnimationPlayer:
-		var player := node as AnimationPlayer
-		for animation_name in player.get_animation_list():
-			if animation_name != "RESET":
-				player.play(animation_name)
-				return
-	for child in node.get_children():
-		_start_tree_animation(child)
-
-## Crates and parked cars you can smash into (they are real physics objects).
+## Crates and parked cars on the road shoulders (real physics objects).
 func _build_obstacles() -> void:
 	var crate_mat := _mat(Color(0.6, 0.4, 0.2))
-	var stack_ts := [0.35, 0.8, 1.3, 1.9, 2.4, 2.9, 3.5, 4.0, 4.6, 5.2, 5.7, 6.1]
+	var stack_ts := [0.30, 0.62, 0.95, 1.40, 1.85, 2.25, 2.70, 3.15, 3.60, 4.10, 4.55, 5.05, 5.50, 5.95]
 	for k in stack_ts.size():
 		var t: float = stack_ts[k]
 		var side := 1.0 if k % 2 == 0 else -1.0
-		var base := track_xform(t, side * 10.5, 0.0)
+		var base := track_xform(t, side * 9.5, 0.0)
+		if _near_junction(base.origin, 22.0):
+			continue
 		for level in 3:
 			for j in (3 - level):
 				var local := Vector3((j - (2 - level) * 0.5) * 1.05, 0.5 + level * 1.02, 0)
 				_make_crate(base.origin + base.basis * local, base.basis, crate_mat)
 
-	var colors := [Color(0.9, 0.9, 0.9), Color(0.7, 0.1, 0.1), Color(0.1, 0.25, 0.7),
-		Color(0.9, 0.7, 0.1), Color(0.2, 0.2, 0.2), Color(0.1, 0.5, 0.3)]
-	var car_ts := [0.7, 1.7, 2.7, 3.7, 4.9, 5.9]
+	var ids := ["suv", "pickup", "rally", "police", "box_truck", "suv"]
+	var car_ts := [0.45, 1.2, 2.0, 2.9, 3.85, 4.8]
 	for k in car_ts.size():
 		var side := -1.0 if k % 2 == 0 else 1.0
-		var xf := track_xform(car_ts[k], side * 5.5, 0.0)
-		_make_parked_car(xf, colors[k])
+		var xf := track_xform(car_ts[k], side * 11.5, 0.0)
+		if _near_junction(xf.origin, 24.0):
+			continue
+		_make_parked_car(xf, str(GameData.car_info(ids[k]).get("path", "")))
+
+
+func _near_junction(p: Vector3, r: float) -> bool:
+	for j in world.junctions:
+		if Vector2(j.x - p.x, j.z - p.z).length_squared() < r * r:
+			return true
+	return false
 
 
 func _make_crate(pos: Vector3, basis: Basis, mat: Material) -> void:
@@ -618,57 +246,45 @@ func _make_crate(pos: Vector3, basis: Basis, mat: Material) -> void:
 	rb.global_transform = Transform3D(basis, pos)
 
 
-func _make_parked_car(xf: Transform3D, _color: Color) -> void:
-	var rb := RigidBody3D.new()
-	rb.mass = 700.0
-	var cs := CollisionShape3D.new()
-	var sh := BoxShape3D.new()
-	sh.size = Vector3(2.0, 1.1, 4.5)
-	cs.shape = sh
-	cs.position.y = 0.55
-	rb.add_child(cs)
-
-	var model_path: String = PARKED_MODEL_PATHS[_parked_model_index % PARKED_MODEL_PATHS.size()]
-	_parked_model_index += 1
-	var packed := ResourceLoader.load(model_path) as PackedScene
-	if packed != null:
-		var model := packed.instantiate() as Node3D
-		if model != null:
-			model.name = "ParkedImportedVehicle"
-			rb.add_child(model)
-			var bounds := _measure_vehicle_bounds(model, Transform3D.IDENTITY)
-			if bounds.size.length() > 0.01:
-				var fit := minf(5.2 / maxf(bounds.size.z, 0.01), 2.3 / maxf(bounds.size.x, 0.01))
-				fit = minf(fit, 2.05 / maxf(bounds.size.y, 0.01))
-				model.scale = Vector3.ONE * fit
-				# Parked vehicles rest on the ground plane, not above it.
-				model.position.y = -bounds.position.y * fit
-	else:
-		push_warning("Could not load parked vehicle model: " + model_path)
-	add_child(rb)
-	rb.global_transform = xf
-
-
-func _measure_vehicle_bounds(node: Node3D, parent_xform: Transform3D) -> AABB:
+func _model_bounds(node: Node3D, parent_xf: Transform3D) -> AABB:
 	var combined := AABB()
 	var found := false
-	var node_xform := parent_xform * node.transform
-	if node is MeshInstance3D and node.mesh != null:
-		combined = node.mesh.get_aabb() * node_xform
+	var xf := parent_xf * node.transform
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		combined = xf * (node as MeshInstance3D).mesh.get_aabb()
 		found = true
 	for child in node.get_children():
 		if child is Node3D:
-			var child_bounds := _measure_vehicle_bounds(child, node_xform)
-			if child_bounds.size.length() > 0.001:
-				combined = combined.merge(child_bounds) if found else child_bounds
+			var b := _model_bounds(child, xf)
+			if b.size.length() > 0.001:
+				combined = combined.merge(b) if found else b
 				found = true
 	return combined if found else AABB()
 
 
+func _make_parked_car(xf: Transform3D, path: String) -> void:
+	var packed := ResourceLoader.load(path) as PackedScene if path != "" else null
+	if packed == null:
+		return
+	var model := packed.instantiate() as Node3D
+	var rb := RigidBody3D.new()
+	rb.mass = 900.0
+	rb.add_child(model)
+	var b := _model_bounds(model, Transform3D.IDENTITY)
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(b.size.x * 0.95, b.size.y * 0.8, b.size.z * 0.95)
+	cs.shape = sh
+	cs.position = Vector3(0, b.position.y + b.size.y * 0.5 + 0.02, b.get_center().z)
+	rb.add_child(cs)
+	add_child(rb)
+	rb.global_transform = xf
+
+
 func _build_gates() -> void:
-	var gate_ts := [PI * 0.5, PI, PI * 1.5, TAU]
-	for i in gate_ts.size():
-		var xf := track_xform(gate_ts[i])
+	for i in GATE_FRACTIONS.size():
+		var t: float = GATE_FRACTIONS[i] * TAU
+		var xf := track_xform(t)
 		var holder := Node3D.new()
 		holder.transform = xf
 		add_child(holder)
@@ -678,12 +294,9 @@ func _build_gates() -> void:
 		mat.emission_enabled = true
 		mat.emission = Color(0.1, 1.0, 0.4)
 		mat.emission_energy_multiplier = 1.5
-		if i == 0:
-			mat.albedo_color = Color(1, 1, 1)
-			mat.emission = Color(1, 1, 1)
 		gate_mats.append(mat)
 
-		var half := ROAD_W * 0.5 + 1.0
+		var half := 7.0 + 1.0
 		for side in [-1.0, 1.0]:
 			var post := MeshInstance3D.new()
 			var pmesh := BoxMesh.new()
@@ -700,10 +313,23 @@ func _build_gates() -> void:
 		bar.position = Vector3(0, 6.0, 0)
 		holder.add_child(bar)
 
+		if i == 0:
+			# chequered start/finish line on the tarmac
+			for blk in 14:
+				for row in 2:
+					var sq := MeshInstance3D.new()
+					var qm := BoxMesh.new()
+					qm.size = Vector3(1.0, 0.03, 1.0)
+					sq.mesh = qm
+					sq.material_override = _mat(Color.WHITE if (blk + row) % 2 == 0 else Color(0.05, 0.05, 0.05), 0.7)
+					sq.position = Vector3(-6.5 + float(blk), 0.1, -0.5 + float(row))
+					sq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					holder.add_child(sq)
+
 		var area := Area3D.new()
 		var cs := CollisionShape3D.new()
 		var sh := BoxShape3D.new()
-		sh.size = Vector3(ROAD_W + 4.0, 8.0, 2.0)
+		sh.size = Vector3(18.0, 8.0, 2.0)
 		cs.shape = sh
 		cs.position = Vector3(0, 4.0, 0)
 		area.add_child(cs)
@@ -714,38 +340,59 @@ func _build_gates() -> void:
 
 
 func _update_gate_colors() -> void:
+	var target_gate := -1
+	if state == "racing" and race_state.has(car):
+		target_gate = int(race_state[car]["next_gate"]) % 4
 	for i in gate_mats.size():
-		var target := (not lap_running and i == 0) or (lap_running and i == next_gate % 4)
-		var c := Color(1.0, 0.85, 0.1) if target else Color(0.1, 0.9, 0.4)
-		if i == 0 and not target:
+		var is_target := i == target_gate
+		var c := Color(0.1, 0.9, 0.4)
+		if i == 0:
 			c = Color(1, 1, 1)
+		if is_target:
+			c = Color(1.0, 0.85, 0.1)
 		gate_mats[i].albedo_color = c
 		gate_mats[i].emission = c
-		gate_mats[i].emission_energy_multiplier = 3.0 if target else 1.0
+		gate_mats[i].emission_energy_multiplier = 3.0 if is_target else 1.0
 
 
-func _spawn_car() -> void:
+func _spawn_racers() -> void:
 	car = CarScript.new()
+	car.is_player = true
+	car.configure(GameData.car_info(GameData.selected_car))
 	add_child(car)
-	last_safe_xform = track_xform(PI * 0.5 - 0.05, 0.0, 0.58)
-	car.global_transform = last_safe_xform
 	car.damaged.connect(_on_car_damaged)
+	racers.append(car)
+
+	# Rivals get stronger as you upgrade, so the game stays a challenge.
+	var total_levels := 0
+	for k in GameData.upgrades.keys():
+		total_levels += int(GameData.upgrades[k])
+	var avg_level := float(total_levels) / 4.0
+	for i in 4:
+		var r = RivalScript.new()
+		r.is_player = false
+		r.track = self
+		r.configure(GameData.car_info(RIVAL_CARS[i]))
+		r.skill = RIVAL_SKILL[i]
+		r.aggression = RIVAL_AGGRESSION[i]
+		r.level = 0.6 + avg_level * RIVAL_SKILL[i]
+		r.paint_color = RIVAL_COLORS[i]
+		add_child(r)
+		racers.append(r)
+	for r in racers:
+		if r != car:
+			r.racers = racers
 
 
 func _build_camera() -> void:
 	camera = Camera3D.new()
-	camera.fov = 54.0
-	camera.far = 900.0
+	camera.fov = 62.0
+	camera.near = 0.2
+	camera.far = 3200.0
 	add_child(camera)
 	camera.current = true
 	_cam_dir = car.global_transform.basis.z
-	_cam_dir.y = 0.0
-	_cam_dir = _cam_dir.normalized()
-	# Start the camera at its final chase position immediately; do not begin
-	# from world origin where the player can appear to be missing.
-	var initial_target: Vector3 = car.global_position - _cam_dir * camera_follow_distance + Vector3(0, 1.8, 0)
-	camera.global_position = initial_target
-	camera.look_at(car.global_position + _cam_dir * 1.6 + Vector3(0, 0.8, 0), Vector3.UP)
+	_update_camera(1.0)
 
 
 func _build_hud() -> void:
@@ -754,27 +401,188 @@ func _build_hud() -> void:
 	hud.garage_toggled.connect(_on_garage_toggled)
 	hud.reset_pressed.connect(reset_car)
 	hud.repair_pressed.connect(_on_repair)
-	hud.camera_distance_changed.connect(_on_camera_distance_changed)
+	hud.race_again_pressed.connect(_start_race)
+	hud.track_selected.connect(_on_track_selected)
+
+
+# ---------------------------------------------------------------- the race --
+## Starting grid: two columns, 3 rows, just behind the start line.
+func _grid_xform(slot: int) -> Transform3D:
+	var row := slot / 2
+	var col := slot % 2
+	var back_m := 9.0 + 8.5 * float(row)               # metres behind the line
+	var t: float = -back_m / float(world.lap_length) * TAU
+	var lane := -3.0 if col == 0 else 3.0
+	return track_xform(t, lane, 1.0)
+
+
+func _teleport(c, xf: Transform3D) -> void:
+	c.global_transform = xf          # moves the node (needed right after spawning)
+	PhysicsServer3D.body_set_state(c.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, xf)
+	PhysicsServer3D.body_set_state(c.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, Vector3.ZERO)
+	PhysicsServer3D.body_set_state(c.get_rid(), PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY, Vector3.ZERO)
+	c.steering = 0.0
+
+
+func respawn_on_track(c, lane: float) -> void:
+	var t := nearest_t(c.global_position)
+	_teleport(c, track_xform(t, clampf(lane, -4.5, 4.5), 1.0))
+	if race_state.has(c):
+		race_state[c]["last_t"] = t
+
+
+func _start_race() -> void:
+	state = "countdown"
+	countdown = 4.0
+	_last_count_shown = -1
+	finished_count = 0
+	race_time = 0.0
+	race_state.clear()
+	for i in racers.size():
+		var r = racers[i]
+		var slot := 4 if i == 0 else i - 1       # you start last: overtake them!
+		var xf := _grid_xform(slot)
+		_teleport(r, xf)
+		var t0 := nearest_t(xf.origin)
+		race_state[r] = {"next_gate": 1, "laps": 0, "gates": 0, "ang": 0.0,
+			"last_t": t0, "finished": false, "place": 0}
+		if r != car:
+			r.repair()
+			r.active = false
+			r.lane = -3.0 if slot % 2 == 0 else 3.0
+			r.reset_ai(t0)
+	last_safe_xform = _grid_xform(4)
+	hud.show_race_again(false)
+	_cam_dir = car.global_transform.basis.z
+	_update_gate_colors()
+
+
+func _go() -> void:
+	state = "racing"
+	for r in racers:
+		if r != car:
+			r.active = true
+	hud.show_big("GO!", 1.0)
+	_update_gate_colors()
+
+
+func _ordinal(n: int) -> String:
+	match n:
+		1: return "1st"
+		2: return "2nd"
+		3: return "3rd"
+	return "%dth" % n
+
+
+func _is_ahead(a, b) -> bool:
+	var sa: Dictionary = race_state[a]
+	var sb: Dictionary = race_state[b]
+	if sa["finished"] and sb["finished"]:
+		return sa["place"] < sb["place"]
+	if sa["finished"]:
+		return true
+	if sb["finished"]:
+		return false
+	if sa["laps"] != sb["laps"]:
+		return sa["laps"] > sb["laps"]
+	if sa["gates"] != sb["gates"]:
+		return sa["gates"] > sb["gates"]
+	return sa["ang"] > sb["ang"]
+
+
+func _player_position() -> int:
+	var order := racers.duplicate()
+	order.sort_custom(_is_ahead)
+	return order.find(car) + 1
+
+
+func _update_progress() -> void:
+	for r in racers:
+		var st: Dictionary = race_state[r]
+		var t := nearest_t(r.global_position, st["last_t"])
+		st["ang"] += wrapf(t - st["last_t"], -PI, PI)
+		st["last_t"] = t
+
+
+func _on_gate_entered(body: Node, index: int) -> void:
+	if state != "racing" or not race_state.has(body):
+		return
+	var st: Dictionary = race_state[body]
+	if st["finished"]:
+		return
+	if index == 0:
+		if st["next_gate"] == 4:
+			st["laps"] += 1
+			st["gates"] = 0
+			st["next_gate"] = 1
+			if st["laps"] >= TOTAL_LAPS:
+				_racer_finished(body)
+			elif body == car:
+				hud.show_message("Lap %d / %d" % [st["laps"] + 1, TOTAL_LAPS], 2.0)
+	elif index == st["next_gate"]:
+		st["next_gate"] += 1
+		st["gates"] += 1
+		if body == car:
+			last_safe_xform = track_xform(GATE_FRACTIONS[index] * TAU, 0.0, 1.0)
+			hud.show_message("Checkpoint %d / 3" % index, 1.2)
+			if st["next_gate"] == 4:
+				hud.show_message("Cross the white line!", 1.5)
+	_update_gate_colors()
+
+
+func _racer_finished(body: Node) -> void:
+	finished_count += 1
+	var st: Dictionary = race_state[body]
+	st["finished"] = true
+	st["place"] = finished_count
+	if body == car:
+		var place: int = finished_count
+		var prize: int = PRIZES[mini(place - 1, PRIZES.size() - 1)]
+		GameData.add_money(prize)
+		state = "finished"
+		hud.show_message("%s PLACE!\nYou won %s" % [_ordinal(place), GameData.format_ksh(prize)], 6.0)
+		hud.show_race_again(true)
+		_update_gate_colors()
 
 
 # --------------------------------------------------------------- game loop --
 func _physics_process(delta: float) -> void:
-	var steer: float = Input.get_axis("steer_left","steer_right")+hud.steer
-	var gas: float = maxf(Input.get_action_strength("accelerate"),hud.gas)
-	var brk: float = maxf(Input.get_action_strength("brake"),hud.brake)
-	car.steer_input=clampf(steer,-1.0,1.0)
-	car.throttle_input=gas
-	car.brake_input=brk
-	car.handbrake_input=Input.is_action_pressed("handbrake")
-	if Input.is_action_just_pressed("reset_car"):
-		reset_car()
-	if car.global_transform.basis.y.y<0.2 and car.linear_velocity.length()<2.0:
-		hud.show_message("Upside down? Tap RESET (or press R)",1.0)
+	if state == "countdown":
+		car.steer_input = 0.0
+		car.throttle_input = 0.0
+		car.brake_input = 0.0
+		car.handbrake_input = true
+		countdown -= delta
+		var n := int(ceil(countdown)) - 1
+		if n != _last_count_shown and n >= 1:
+			_last_count_shown = n
+			hud.show_big(str(n), 1.0)
+		if countdown <= 1.0:
+			_go()
+	else:
+		# keyboard (PC) + touch (phone) controls
+		var steer: float = Input.get_axis("steer_left", "steer_right") + hud.steer
+		var gas: float = maxf(Input.get_action_strength("accelerate"), hud.gas)
+		var brk: float = maxf(Input.get_action_strength("brake"), hud.brake)
+		car.steer_input = clampf(steer, -1.0, 1.0)
+		car.throttle_input = gas
+		car.brake_input = brk
+		car.handbrake_input = Input.is_action_pressed("handbrake")
+		if Input.is_action_just_pressed("reset_car"):
+			reset_car()
+		if state == "racing":
+			race_time += delta
+			_update_progress()
+
+	if car.global_transform.basis.y.y < 0.2 and car.linear_velocity.length() < 2.0:
+		hud.show_message("Upside down? Tap RESET (or press R)", 1.0)
+
 	_update_camera(delta)
 	hud.set_speed(car.speed_kmh())
 	hud.set_damage(car.damage)
 	hud.set_money(GameData.money)
-	hud.set_lap(0.0,false)
+	var st: Dictionary = race_state[car]
+	hud.set_race_info(_player_position(), racers.size(), mini(int(st["laps"]) + 1, TOTAL_LAPS), TOTAL_LAPS, race_time, state)
 
 
 func _update_camera(delta: float) -> void:
@@ -784,59 +592,28 @@ func _update_camera(delta: float) -> void:
 		fwd = _cam_dir
 	fwd = fwd.normalized()
 	_cam_dir = _cam_dir.lerp(fwd, clampf(5.0 * delta, 0.0, 1.0)).normalized()
-	var dist := camera_follow_distance
-	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, 1.8, 0)
-	camera.global_position = camera.global_position.lerp(target_pos, clampf(5.5 * delta, 0.0, 1.0))
-	camera.look_at(car.global_position + _cam_dir * 1.6 + Vector3(0, 0.8, 0), Vector3.UP)
-	# Keep FOV constant: zoom pumping caused the previous in/out camera shake.
-	camera.fov = 54.0
-
-
-# ------------------------------------------------------------- race rules --
-func _on_gate_entered(body: Node, index: int) -> void:
-	if body != car:
-		return
-	if index == 0:
-		if lap_running and next_gate == 4:
-			_finish_lap()
-		elif not lap_running:
-			hud.show_message("GO!  Hit the gates in order", 2.5)
-		if not lap_running or next_gate == 4:
-			lap_running = true
-			lap_time = 0.0
-			next_gate = 1
-			last_safe_xform = track_xform(PI * 0.5, 0.0, 0.58)
-	elif lap_running and index == next_gate:
-		next_gate += 1
-		last_safe_xform = track_xform([0.0, PI, PI * 1.5, TAU][index], 0.0, 0.58)
-		hud.show_message("Checkpoint %d / 3" % index, 1.5)
-	# gate 3 (index 3) is at TAU; after it the next target is the start line again
-	if next_gate == 4:
-		hud.show_message("Final stretch - cross the white line!", 2.0)
-	_update_gate_colors()
-
-
-func _finish_lap() -> void:
-	var bonus := int(maxf(0.0, PAR_TIME - lap_time) * BONUS_PER_SECOND)
-	var prize := BASE_PRIZE + bonus
-	GameData.add_money(prize)
-	var mins := int(lap_time) / 60
-	var secs := fmod(lap_time, 60.0)
-	hud.show_message("LAP COMPLETE  %d:%05.2f\nYou won %s" % [mins, secs, GameData.format_ksh(prize)], 5.0)
+	var speed_kmh: float = car.speed_kmh()
+	var dist: float = GameData.cam_dist + clampf(speed_kmh / 200.0, 0.0, 1.0) * 1.5
+	var height := 1.5 + dist * 0.2
+	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, height, 0)
+	camera.global_position = camera.global_position.lerp(target_pos, clampf(8.0 * delta, 0.0, 1.0))
+	if _shake > 0.0:
+		camera.global_position += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.3
+		_shake = maxf(0.0, _shake - delta * 2.5)
+	camera.look_at(car.global_position + _cam_dir * 4.0 + Vector3(0, 0.9, 0), Vector3.UP)
+	camera.fov = lerpf(camera.fov, 62.0 + clampf(speed_kmh / 250.0, 0.0, 1.0) * 12.0, clampf(3.0 * delta, 0.0, 1.0))
 
 
 func reset_car() -> void:
-	var xf := last_safe_xform
-	PhysicsServer3D.body_set_state(car.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, xf)
-	PhysicsServer3D.body_set_state(car.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, Vector3.ZERO)
-	PhysicsServer3D.body_set_state(car.get_rid(), PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY, Vector3.ZERO)
-	car.steering = 0.0
-	_cam_dir = xf.basis.z
+	if state == "countdown":
+		return
+	_teleport(car, last_safe_xform)
+	_cam_dir = last_safe_xform.basis.z
 
 
 # ------------------------------------------------------------ UI callbacks --
 func _on_car_damaged(total: float) -> void:
-	
+	_shake = clampf(_shake + 0.6, 0.0, 1.2)
 	if total >= 100.0:
 		hud.show_message("Car wrecked! Open the GARAGE to repair", 3.0)
 
@@ -849,6 +626,12 @@ func _on_garage_changed() -> void:
 	car.apply_upgrades()
 
 
+func _on_track_selected(id: String) -> void:
+	if GameData.set_track(id):
+		get_tree().paused = false
+		get_tree().reload_current_scene()
+
+
 func _on_repair() -> void:
 	var cost: int = car.repair_cost()
 	if cost <= 0:
@@ -859,7 +642,3 @@ func _on_repair() -> void:
 	else:
 		hud.show_message("Not enough KSh to repair", 2.0)
 	hud.refresh_garage()
-
-
-func _on_camera_distance_changed(value: float) -> void:
-	camera_follow_distance = clampf(value, 7.0, 20.0)
