@@ -1,0 +1,28 @@
+name: Package PC Godot Project
+
+on:
+  push:
+    branches: [graphics-performance-upgrade]
+  workflow_dispatch:
+
+jobs:
+  package-project:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+      - name: Package Godot project
+        run: |
+          zip -r mininganya-pc-godot-project.zip . \
+            -x ".git/*" \
+            -x ".github/*" \
+            -x ".godot/*" \
+            -x "*.apk" \
+            -x "*.aab"
+      - name: Upload project ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: mininganya-pc-godot-project
+          path: mininganya-pc-godot-project.zip
+          if-no-files-found: error
+          retention-days: 14
