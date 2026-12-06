@@ -39,4 +39,3 @@ If it still finds nothing, the box car appears and a message on screen tells you
 - TREE_MODEL, TREE_ANIMATED_MODEL, ROAD_MODEL, GRASS_TEXTURE: file paths of your world assets.
 
 
-PC testing package workflow: `.github/workflows/package-pc-project.yml` creates a downloadable Godot project ZIP on pushes to this branch.
