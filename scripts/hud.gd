@@ -397,8 +397,8 @@ func _build_settings() -> void:
 	_settings.anchor_bottom = 0.5
 	_settings.offset_left = -300
 	_settings.offset_right = 300
-	_settings.offset_top = -300
-	_settings.offset_bottom = 300
+	_settings.offset_top = -330
+	_settings.offset_bottom = 330
 	_settings.visible = false
 	_root.add_child(_settings)
 	var vb := VBoxContainer.new()
