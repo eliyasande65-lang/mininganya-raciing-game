@@ -70,6 +70,7 @@ var track_name: String = "town"
 var volume: float = 0.9              # engine sound 0..1
 var quality: int = 1 if OS.has_feature("mobile") else 2   # 0 low, 1 medium, 2 high
 var cam_dist: float = 6.5            # chase camera distance (metres)
+var car_view_scale: float = 0.7      # closer chase-camera framing (50..100%)
 
 
 func _ready() -> void:
@@ -129,6 +130,11 @@ func set_volume(v: float) -> void:
 
 func set_cam_dist(d: float) -> void:
 	cam_dist = clampf(d, 4.0, 12.0)
+	save_game()
+
+
+func set_car_view_scale(v: float) -> void:
+	car_view_scale = clampf(v, 0.5, 1.0)
 	save_game()
 
 
@@ -196,7 +202,7 @@ static func format_ksh(amount: int) -> String:
 func save_game() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"money": money, "upgrades": upgrades, "paint": paint_name, "owned_cars": owned_cars, "selected_car": selected_car, "track": track_name, "volume": volume, "cam_dist": cam_dist, "quality": quality}))
+		f.store_string(JSON.stringify({"money": money, "upgrades": upgrades, "paint": paint_name, "owned_cars": owned_cars, "selected_car": selected_car, "track": track_name, "volume": volume, "cam_dist": cam_dist, "car_view_scale": car_view_scale, "quality": quality}))
 
 
 func load_game() -> void:
@@ -224,6 +230,7 @@ func load_game() -> void:
 	track_name = requested_track if TRACKS.has(requested_track) else "town"
 	volume = clampf(float(data.get("volume", volume)), 0.0, 1.0)
 	cam_dist = clampf(float(data.get("cam_dist", cam_dist)), 4.0, 12.0)
+	car_view_scale = clampf(float(data.get("car_view_scale", car_view_scale)), 0.5, 1.0)
 	quality = clampi(int(data.get("quality", quality)), 0, 2)
 	var saved: Dictionary = data.get("upgrades", {})
 	for k in upgrades.keys():

@@ -703,7 +703,7 @@ func _build_forest() -> void:
 	var glb_budget := 0
 	if not _tree_asset.is_empty():
 		# keep the number of triangles phone-friendly whatever the model's detail
-		glb_budget = clampi(int(float([0, 140000, 240000][quality]) / maxf(float(_tree_asset["tris"]), 1.0)), 0, [0, 260, 500][quality])
+		glb_budget = clampi(int(float([0, 200000, 320000][quality]) / maxf(float(_tree_asset["tris"]), 1.0)), 0, [0, 360, 620][quality])
 		if quality == 0:
 			glb_budget = 0
 
@@ -772,24 +772,26 @@ func _build_forest() -> void:
 			cs.shape = cyl
 			cs.position = p + Vector3(0, 2.0, 0)
 			coll_body.add_child(cs)
+		var tree_cell := _cell(p, 10.0)
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				_block_tree[Vector2i(tree_cell.x + dx, tree_cell.y + dz)] = true
 		placed_glb += 1
 
-	# (b) simple trees everywhere else (and everywhere if tree.glb is missing)
+	# (b) simple trees fill the gaps between detailed trees, including near the roads
 	var margin := 1100.0
 	var area := Rect2(bounds.position - Vector2(margin, margin), bounds.size + Vector2(margin, margin) * 2.0)
 	var placed := 0
 	tries = 0
-	var target: int = [450, 1100, 2200][quality]
-	var tree_vis: float = [320.0, 520.0, 900.0][quality]
-	while placed < target and tries < target * 4:
+	var target: int = [650, 1750, 3200][quality]
+	var tree_vis: float = [360.0, 650.0, 1050.0][quality]
+	while placed < target and tries < target * 5:
 		tries += 1
 		var p := Vector3(_rng.randf_range(area.position.x, area.end.x), 0, _rng.randf_range(area.position.y, area.end.y))
 		if _block_tree.has(_cell(p, 10.0)):
 			continue
 		if _block_house.has(_cell(p, 20.0)) and bounds.grow(-40.0).has_point(Vector2(p.x, p.z)):
 			continue
-		if glb_budget > 0 and _near_zone.has(_cell(p, 40.0)):
-			continue                       # the detailed trees live here
 		var s := _rng.randf_range(0.8, 1.9)
 		var key := Vector2i(int(floor(p.x / 300.0)), int(floor(p.z / 300.0)))
 		if not chunks.has(key):
@@ -831,7 +833,7 @@ func _build_forest() -> void:
 			var xs: Array[Transform3D] = []
 			for tx in trees:
 				xs.append((tx as Transform3D) * (pc["xf"] as Transform3D))
-			_multimesh_mesh(pc["mesh"], pc["override"], xs, [0.0, 230.0, 320.0][quality])
+			_multimesh_mesh(pc["mesh"], pc["override"], xs, [0.0, 280.0, 380.0][quality])
 
 	if quality >= 1:
 		_build_animated_trees()

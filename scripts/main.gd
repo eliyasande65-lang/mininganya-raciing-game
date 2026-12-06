@@ -190,7 +190,7 @@ func _loading_progress(text: String, amount: float) -> void:
 
 ## Graphics quality: lower = smoother on slower phones.
 func _apply_quality() -> void:
-	var scale: float = [0.7, 0.85, 1.0][GameData.quality]
+	var scale: float = [0.68, 0.78, 0.92][GameData.quality]
 	get_viewport().scaling_3d_scale = scale
 
 
@@ -672,7 +672,8 @@ func _update_camera(delta: float) -> void:
 	fwd = fwd.normalized()
 	_cam_dir = _cam_dir.lerp(fwd, clampf(5.0 * delta, 0.0, 1.0)).normalized()
 	var speed_kmh: float = car.speed_kmh()
-	var dist: float = GameData.cam_dist + clampf(speed_kmh / 200.0, 0.0, 1.0) * 1.5
+	var zoom_factor: float = 0.85 + GameData.car_view_scale * 0.5
+	var dist: float = (GameData.cam_dist + clampf(speed_kmh / 200.0, 0.0, 1.0) * 1.5) / zoom_factor
 	var height := 1.5 + dist * 0.2
 	var target_pos: Vector3 = car.global_position - _cam_dir * dist + Vector3(0, height, 0)
 	camera.global_position = camera.global_position.lerp(target_pos, clampf(8.0 * delta, 0.0, 1.0))
@@ -680,7 +681,8 @@ func _update_camera(delta: float) -> void:
 		camera.global_position += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.3
 		_shake = maxf(0.0, _shake - delta * 2.5)
 	camera.look_at(car.global_position + _cam_dir * 4.0 + Vector3(0, 0.9, 0), Vector3.UP)
-	camera.fov = lerpf(camera.fov, 62.0 + clampf(speed_kmh / 250.0, 0.0, 1.0) * 12.0, clampf(3.0 * delta, 0.0, 1.0))
+	var target_fov: float = 62.0 - (GameData.car_view_scale - 0.5) * 12.0 + clampf(speed_kmh / 250.0, 0.0, 1.0) * 12.0
+	camera.fov = lerpf(camera.fov, target_fov, clampf(3.0 * delta, 0.0, 1.0))
 
 
 func reset_car() -> void:

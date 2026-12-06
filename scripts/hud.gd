@@ -397,8 +397,8 @@ func _build_settings() -> void:
 	_settings.anchor_bottom = 0.5
 	_settings.offset_left = -300
 	_settings.offset_right = 300
-	_settings.offset_top = -330
-	_settings.offset_bottom = 330
+	_settings.offset_top = -300
+	_settings.offset_bottom = 300
 	_settings.visible = false
 	_root.add_child(_settings)
 	var vb := VBoxContainer.new()
@@ -470,6 +470,21 @@ func _build_settings() -> void:
 		GameData.set_cam_dist(v)
 		upd_cam.call(v))
 	vb.add_child(cam)
+
+	var view_label := _label("", 18, Color(0.8, 0.8, 0.9))
+	vb.add_child(view_label)
+	var view_scale := HSlider.new()
+	view_scale.min_value = 0.5
+	view_scale.max_value = 1.0
+	view_scale.step = 0.05
+	view_scale.value = GameData.car_view_scale
+	view_scale.custom_minimum_size = Vector2(0, 30)
+	var upd_view := func(v: float): view_label.text = "Car view scale: %d%%" % int(round(v * 100.0))
+	upd_view.call(view_scale.value)
+	view_scale.value_changed.connect(func(v: float):
+		GameData.set_car_view_scale(v)
+		upd_view.call(v))
+	vb.add_child(view_scale)
 
 	var dealer := _button("OPEN GARAGE / CAR DEALER", 20)
 	dealer.custom_minimum_size = Vector2(0, 52)
