@@ -32,20 +32,20 @@ const PAINTS := {
 ## "rival_only": true = computer racers only (not sold at the dealer).
 const DEFAULT_CAR := "jetta"
 const CAR_CATALOG := {
-	"jetta": {"name": "VW Jetta GLI", "path": "res://assets/vehicles/user/2025_volkswagen_jetta_gli.glb", "price": 0,
+	"jetta": {"find": ["jetta"], "name": "VW Jetta GLI", "path": "res://assets/vehicles/user/2025_volkswagen_jetta_gli.glb", "price": 0,
 		"length": 4.75, "power": 1.00, "top": 1.00, "grip": 1.00, "armor": 0.90, "mass": 1300.0, "com_y": -0.20,
 		"note": "Balanced starter"},
-	"evoque": {"name": "Range Rover Evoque", "path": "res://assets/vehicles/user/2023_land_rover_range_rover_evoque.glb", "price": 45000,
+	"evoque": {"find": ["evoque", "range_rover"], "name": "Range Rover Evoque", "path": "res://assets/vehicles/user/2023_land_rover_range_rover_evoque.glb", "price": 45000,
 		"length": 4.37, "power": 1.00, "top": 0.94, "grip": 1.00, "armor": 0.70, "mass": 1750.0, "com_y": -0.30,
 		"note": "Tough SUV"},
-	"ferrari": {"name": "Ferrari 288 GTO", "path": "res://assets/vehicles/user/1985_ferrari_288_gto.glb", "price": 120000,
+	"ferrari": {"find": ["ferrari"], "name": "Ferrari 288 GTO", "path": "res://assets/vehicles/user/1985_ferrari_288_gto.glb", "price": 120000,
 		"length": 4.29, "power": 1.18, "top": 1.12, "grip": 1.05, "armor": 1.15, "mass": 1150.0, "com_y": -0.12,
 		"note": "Fastest, fragile"},
-	"police": {"name": "Police Interceptor", "path": "res://assets/vehicles/police-car-01.glb", "price": 0, "rival_only": true,
+	"police": {"find": ["police"], "name": "Police Interceptor", "path": "res://assets/vehicles/police-car-01.glb", "price": 0, "rival_only": true,
 		"length": 4.9, "power": 1.05, "top": 1.03, "grip": 1.0, "armor": 0.9, "mass": 1050.0, "com_y": -0.15},
-	"suv": {"name": "SUV", "path": "res://assets/vehicles/opponentsrandomcars/suv-01.glb", "price": 0, "rival_only": true,
+	"suv": {"find": ["suv"], "name": "SUV", "path": "res://assets/vehicles/opponentsrandomcars/suv-01.glb", "price": 0, "rival_only": true,
 		"length": 4.86, "power": 0.97, "top": 0.92, "grip": 0.98, "armor": 0.8, "mass": 1250.0, "com_y": -0.2},
-	"pickup": {"name": "Pickup", "path": "res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb", "price": 0, "rival_only": true,
+	"pickup": {"find": ["pickup"], "name": "Pickup", "path": "res://assets/vehicles/opponentsrandomcars/pickup-truck-01.glb", "price": 0, "rival_only": true,
 		"length": 5.4, "power": 1.0, "top": 0.93, "grip": 0.98, "armor": 0.7, "mass": 1350.0, "com_y": -0.22},
 }
 ## Other world pieces (all optional: the game uses simple stand-ins if one is missing)
@@ -68,6 +68,7 @@ var owned_cars: Array[String] = ["jetta"]
 var selected_car: String = "jetta"
 var track_name: String = "town"
 var volume: float = 0.9              # engine sound 0..1
+var quality: int = 1 if OS.has_feature("mobile") else 2   # 0 low, 1 medium, 2 high
 var cam_dist: float = 6.5            # chase camera distance (metres)
 
 
@@ -114,6 +115,11 @@ func set_track(track_id: String) -> bool:
 	track_name = track_id
 	save_game()
 	return true
+
+
+func set_quality(q: int) -> void:
+	quality = clampi(q, 0, 2)
+	save_game()
 
 
 func set_volume(v: float) -> void:
@@ -190,7 +196,7 @@ static func format_ksh(amount: int) -> String:
 func save_game() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"money": money, "upgrades": upgrades, "paint": paint_name, "owned_cars": owned_cars, "selected_car": selected_car, "track": track_name, "volume": volume, "cam_dist": cam_dist}))
+		f.store_string(JSON.stringify({"money": money, "upgrades": upgrades, "paint": paint_name, "owned_cars": owned_cars, "selected_car": selected_car, "track": track_name, "volume": volume, "cam_dist": cam_dist, "quality": quality}))
 
 
 func load_game() -> void:
@@ -218,6 +224,7 @@ func load_game() -> void:
 	track_name = requested_track if TRACKS.has(requested_track) else "town"
 	volume = clampf(float(data.get("volume", volume)), 0.0, 1.0)
 	cam_dist = clampf(float(data.get("cam_dist", cam_dist)), 4.0, 12.0)
+	quality = clampi(int(data.get("quality", quality)), 0, 2)
 	var saved: Dictionary = data.get("upgrades", {})
 	for k in upgrades.keys():
 		upgrades[k] = clampi(int(saved.get(k, 0)), 0, MAX_LEVEL)

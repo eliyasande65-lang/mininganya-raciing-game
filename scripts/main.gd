@@ -99,22 +99,99 @@ var last_safe_xform: Transform3D
 var _cam_dir := Vector3.FORWARD
 var _shake := 0.0
 var _rng := RandomNumberGenerator.new()
+var _ready_done := false
+var _loading: CanvasLayer
+var _loading_label: Label
+var _loading_bar: ProgressBar
 
 
 func _ready() -> void:
 	_rng.seed = 2026
+	_make_loading_screen()
+	await get_tree().process_frame            # let the loading screen appear first
+	_apply_quality()
 	_build_environment()
 	world = WorldScript.new()
+	world.quality = GameData.quality
 	add_child(world)
-	world.build(GameData.track_name, _make_grass_material())
+	await world.build(GameData.track_name, _make_grass_material(), _loading_progress)
+	_loading_progress("Placing crates and cars...", 0.9)
+	await get_tree().process_frame
 	_build_obstacles()
 	_build_gates()
 	_build_hud()
+	await get_tree().process_frame
+	_loading_progress("Building the cars...", 0.96)
 	_spawn_racers()
 	_build_camera()
 	GameData.garage_changed.connect(_on_garage_changed)
 	_start_race()
+	await get_tree().process_frame
+	_ready_done = true
+	_loading.queue_free()
 	hud.show_message("MINI NGANYA\nBeat 4 rivals to win KSh!", 3.0)
+	for r in racers:
+		if r.load_problem != "":
+			hud.show_message(r.load_problem + "\n(Check the file name / folder. The game also searches all folders for the car name.)", 12.0)
+			break
+	# sounds only begin now that the game is on screen
+	await get_tree().create_timer(0.4).timeout
+	for r in racers:
+		r.start_audio()
+
+
+func _make_loading_screen() -> void:
+	_loading = CanvasLayer.new()
+	_loading.layer = 100
+	add_child(_loading)
+	var bg := ColorRect.new()
+	bg.color = Color("1a1535")
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_loading.add_child(bg)
+	var title := Label.new()
+	title.text = "MINI NGANYA"
+	title.add_theme_font_size_override("font_size", 64)
+	title.add_theme_color_override("font_color", Color(0.15, 0.85, 0.45))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	title.anchor_left = 0.0
+	title.anchor_right = 1.0
+	title.anchor_top = 0.3
+	title.anchor_bottom = 0.3
+	title.offset_top = 0
+	title.offset_bottom = 100
+	bg.add_child(title)
+	_loading_label = Label.new()
+	_loading_label.text = "Loading..."
+	_loading_label.add_theme_font_size_override("font_size", 26)
+	_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loading_label.anchor_left = 0.0
+	_loading_label.anchor_right = 1.0
+	_loading_label.anchor_top = 0.55
+	_loading_label.anchor_bottom = 0.55
+	_loading_label.offset_bottom = 50
+	bg.add_child(_loading_label)
+	_loading_bar = ProgressBar.new()
+	_loading_bar.show_percentage = false
+	_loading_bar.max_value = 1.0
+	_loading_bar.anchor_left = 0.25
+	_loading_bar.anchor_right = 0.75
+	_loading_bar.anchor_top = 0.65
+	_loading_bar.anchor_bottom = 0.65
+	_loading_bar.offset_bottom = 22
+	bg.add_child(_loading_bar)
+
+
+func _loading_progress(text: String, amount: float) -> void:
+	if _loading_label != null:
+		_loading_label.text = text
+		_loading_bar.value = amount
+
+
+## Graphics quality: lower = smoother on slower phones.
+func _apply_quality() -> void:
+	var scale: float = [0.7, 0.85, 1.0][GameData.quality]
+	get_viewport().scaling_3d_scale = scale
 
 
 ## Grass: your 2K jpg when it is there, otherwise a procedural look.
@@ -189,9 +266,9 @@ func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, -35, 0)
 	sun.light_energy = 1.25
-	sun.shadow_enabled = true
+	sun.shadow_enabled = GameData.quality >= 1
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 110.0
+	sun.directional_shadow_max_distance = [0.0, 45.0, 100.0][GameData.quality]
 	sun.shadow_blur = 1.5
 	add_child(sun)
 
@@ -199,7 +276,7 @@ func _build_environment() -> void:
 ## Crates and parked cars on the road shoulders (real physics objects).
 func _build_obstacles() -> void:
 	var crate_mat := _mat(Color(0.6, 0.4, 0.2))
-	var stack_ts := [0.30, 0.62, 0.95, 1.40, 1.85, 2.25, 2.70, 3.15, 3.60, 4.10, 4.55, 5.05, 5.50, 5.95]
+	var stack_ts := [0.30, 0.62, 0.95, 1.40, 1.85, 2.25, 2.70, 3.15, 3.60, 4.10, 4.55, 5.05, 5.50, 5.95].slice(0, [4, 8, 14][GameData.quality])
 	for k in stack_ts.size():
 		var t: float = stack_ts[k]
 		var side := 1.0 if k % 2 == 0 else -1.0
@@ -212,7 +289,7 @@ func _build_obstacles() -> void:
 				_make_crate(base.origin + base.basis * local, base.basis, crate_mat)
 
 	var ids := ["suv", "pickup", "rally", "police", "box_truck", "suv"]
-	var car_ts := [0.45, 1.2, 2.0, 2.9, 3.85, 4.8]
+	var car_ts := [0.45, 1.2, 2.0, 2.9, 3.85, 4.8].slice(0, [2, 4, 6][GameData.quality])
 	for k in car_ts.size():
 		var side := -1.0 if k % 2 == 0 else 1.0
 		var xf := track_xform(car_ts[k], side * 11.5, 0.0)
@@ -413,7 +490,7 @@ func _grid_xform(slot: int) -> Transform3D:
 	var back_m := 9.0 + 8.5 * float(row)               # metres behind the line
 	var t: float = -back_m / float(world.lap_length) * TAU
 	var lane := -3.0 if col == 0 else 3.0
-	return track_xform(t, lane, 1.0)
+	return track_xform(t, lane, car.rest_height() + 0.04)
 
 
 func _teleport(c, xf: Transform3D) -> void:
@@ -426,7 +503,7 @@ func _teleport(c, xf: Transform3D) -> void:
 
 func respawn_on_track(c, lane: float) -> void:
 	var t := nearest_t(c.global_position)
-	_teleport(c, track_xform(t, clampf(lane, -4.5, 4.5), 1.0))
+	_teleport(c, track_xform(t, clampf(lane, -4.5, 4.5), c.rest_height() + 0.04))
 	if race_state.has(c):
 		race_state[c]["last_t"] = t
 
@@ -523,7 +600,7 @@ func _on_gate_entered(body: Node, index: int) -> void:
 		st["next_gate"] += 1
 		st["gates"] += 1
 		if body == car:
-			last_safe_xform = track_xform(GATE_FRACTIONS[index] * TAU, 0.0, 1.0)
+			last_safe_xform = track_xform(GATE_FRACTIONS[index] * TAU, 0.0, car.rest_height() + 0.04)
 			hud.show_message("Checkpoint %d / 3" % index, 1.2)
 			if st["next_gate"] == 4:
 				hud.show_message("Cross the white line!", 1.5)
@@ -547,6 +624,8 @@ func _racer_finished(body: Node) -> void:
 
 # --------------------------------------------------------------- game loop --
 func _physics_process(delta: float) -> void:
+	if not _ready_done:
+		return
 	if state == "countdown":
 		car.steer_input = 0.0
 		car.throttle_input = 0.0

@@ -20,6 +20,19 @@
 - Sound: new engine sound (revs with a gearbox feel), crashes and tyre squeal. SETTINGS has a volume slider.
 - Dealer: Jetta (free), Evoque, Ferrari. Original paint keeps the model's own colours.
 
+## Performance (phones)
+- SETTINGS -> Graphics: Low / Medium / High. Phones start on Medium; if it still lags, choose Low
+  (no shadows, fewer trees and houses, lower resolution). The game restarts when you change it.
+- The world now builds a piece at a time behind a loading screen, and the engine sound only starts
+  after the game appears.
+- Wheels: short stiff suspension, and every small part inside a wheel (rim, brake disc, bolts) now
+  turns with the tyre.
+
+## If a car shows up as a plain box
+The game looks for each model at the path in CAR_CATALOG; if it is not there it searches every folder
+for a .glb whose file name contains the car name (jetta, evoque / range_rover, ferrari, police, suv, pickup).
+If it still finds nothing, the box car appears and a message on screen tells you which file it wanted.
+
 ## Where to tweak (all in scripts/game_data.gd)
 - CAR_CATALOG: price, speed, grip, crash toughness, mass, and
   `length` (metres; use if a car looks too big/small), `yaw` (set 180 if a car drives backwards).

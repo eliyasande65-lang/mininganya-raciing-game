@@ -29,6 +29,8 @@ var is_player := true
 var model_path := ""
 var stats := {"power": 1.0, "top": 1.0, "grip": 1.0, "armor": 1.0, "mass": 950.0, "com_y": -0.15}
 var target_length := 4.4                # the model is scaled to this length (metres)
+var find_words: Array = []              # words to look for in file names if the exact path is wrong
+var load_problem := ""                  # set when the model could not be found (shown on screen)
 var yaw_override := -1                  # -1 = auto-detect which end is the front; 0 / 180 = force
 
 # ---- live state ----
@@ -72,6 +74,7 @@ func configure(info: Dictionary) -> void:
 	model_path = str(info.get("path", model_path))
 	target_length = float(info.get("length", target_length))
 	yaw_override = int(info.get("yaw", yaw_override))
+	find_words = info.get("find", find_words)
 	for k in stats.keys():
 		if info.has(k):
 			stats[k] = float(info[k])
@@ -162,6 +165,40 @@ func _bounds(node: Node3D, parent_xf: Transform3D) -> AABB:
 	return combined if found else AABB()
 
 
+## Finds the model file. First the exact path; if that is wrong, any .glb/.gltf
+## anywhere in the project whose file name contains one of the words in [find_words].
+func _resolve_model_path() -> String:
+	if model_path != "" and ResourceLoader.exists(model_path):
+		return model_path
+	if not find_words.is_empty():
+		var hit := _search_models("res://", find_words)
+		if hit != "":
+			return hit
+	return ""
+
+
+func _search_models(dir: String, words: Array) -> String:
+	for f in DirAccess.get_files_at(dir):
+		var low := f.to_lower()
+		if low.ends_with(".import"):
+			low = low.trim_suffix(".import")
+		if low.ends_with(".remap"):
+			low = low.trim_suffix(".remap")
+		if not (low.ends_with(".glb") or low.ends_with(".gltf")):
+			continue
+		for w in words:
+			if low.contains(str(w).to_lower()):
+				var clean := f.trim_suffix(".import").trim_suffix(".remap")
+				return dir.path_join(clean)
+	for d in DirAccess.get_directories_at(dir):
+		if d.begins_with(".") or d == "addons":
+			continue
+		var r := _search_models(dir.path_join(d), words)
+		if r != "":
+			return r
+	return ""
+
+
 ## Works with almost any car .glb: it turns the car to face +Z, scales it to
 ## [target_length] metres, sits it on the ground and finds the four wheels.
 func _build_from_model() -> void:
@@ -172,8 +209,12 @@ func _build_from_model() -> void:
 	_fit_root.name = "Fit"
 	_visual_root.add_child(_fit_root)
 
-	var packed := ResourceLoader.load(model_path) as PackedScene if model_path != "" else null
+	var wanted := model_path
+	var found := _resolve_model_path()
+	var packed := ResourceLoader.load(found) as PackedScene if found != "" else null
 	_model = packed.instantiate() as Node3D if packed != null else null
+	if _model == null:
+		load_problem = "Car model not found: " + wanted
 	var meshes: Array = []
 	if _model != null:
 		_fit_root.add_child(_model)
@@ -219,9 +260,9 @@ func _build_from_model() -> void:
 	# 5) body shape and paint
 	_body_aabb = _bounds(_fit_root, Transform3D.IDENTITY)
 	if _wheels_are_real:
-		_visual_root.position.y = -0.16 - _model_wheel_cy      # refined once the car settles
+		_visual_root.position.y = -0.09 - _model_wheel_cy      # refined once the car settles
 	else:
-		_visual_root.position.y = -0.16 - _model_wheel_cy
+		_visual_root.position.y = -0.09 - _model_wheel_cy
 	_make_collision_from_body()
 	var left: Array = []
 	_all_meshes(_fit_root, left)
@@ -300,6 +341,26 @@ func _find_wheels(meshes: Array, full: AABB) -> Array:
 			if maxf(ab.size.y, ab.size.z) > maxf(best.size.y, best.size.z):
 				best = ab
 		result.append({"parts": parts, "centre": best.get_center(), "radius": maxf(best.size.y, best.size.z) * 0.5})
+	# anything else that sits inside a wheel (rims, brake discs, bolts) belongs to that wheel
+	for mi in meshes:
+		var m := mi as MeshInstance3D
+		if m.skin != null or m.skeleton != NodePath(""):
+			continue
+		var already := false
+		for q in result:
+			if (q["parts"] as Array).has(m):
+				already = true
+		if already:
+			continue
+		var ab := _vis_aabb(m)
+		var c := ab.get_center()
+		for q in result:
+			var hub: Vector3 = q["centre"]
+			var rad: float = q["radius"]
+			if absf(c.x - hub.x) < 0.30 and Vector2(c.y - hub.y, c.z - hub.z).length() < rad * 0.95 \
+					and maxf(ab.size.y, ab.size.z) <= rad * 2.2:
+				(q["parts"] as Array).append(m)
+				break
 	return result
 
 
@@ -318,11 +379,7 @@ func _attach_wheels(quads: Array) -> void:
 		vw.name = "VW_%d" % _wheels.size()
 		vw.position = Vector3(c.x, 0.0, c.z)
 		vw.wheel_radius = _wheel_radius
-		vw.wheel_rest_length = 0.2
-		vw.suspension_travel = 0.3
-		vw.suspension_max_force = 9000.0 * _mass_k
-		vw.damping_compression = 0.85
-		vw.damping_relaxation = 1.0
+		_tune_wheel(vw)
 		vw.use_as_steering = c.z > 0.0
 		vw.use_as_traction = true      # all-wheel drive: strong, simple, easy to control
 		add_child(vw)
@@ -337,6 +394,15 @@ func _attach_wheels(quads: Array) -> void:
 	_wheels_are_real = true
 
 
+func _tune_wheel(vw: VehicleWheel3D) -> void:
+	# short, stiff, well-damped suspension: the wheels stay put on the body
+	vw.wheel_rest_length = 0.14
+	vw.suspension_travel = 0.16
+	vw.suspension_max_force = 11000.0 * _mass_k
+	vw.damping_compression = 1.0
+	vw.damping_relaxation = 1.15
+
+
 ## No separable wheels found: the car is one solid piece (wheels will not spin).
 func _rigid_wheels(full: AABB) -> void:
 	_model_wheel_cy = 0.33
@@ -348,11 +414,7 @@ func _rigid_wheels(full: AABB) -> void:
 			var vw := VehicleWheel3D.new()
 			vw.position = Vector3(sx * hx, 0.0, sz * hz)
 			vw.wheel_radius = _wheel_radius
-			vw.wheel_rest_length = 0.2
-			vw.suspension_travel = 0.3
-			vw.suspension_max_force = 9000.0 * _mass_k
-			vw.damping_compression = 0.85
-			vw.damping_relaxation = 1.0
+			_tune_wheel(vw)
 			vw.use_as_steering = sz > 0.0
 			vw.use_as_traction = true
 			add_child(vw)
@@ -374,7 +436,7 @@ func _build_plain_box() -> void:
 	_paint_mats.append([mat, 0, _paint, null])
 	_rigid_wheels(AABB(Vector3(-0.9, 0.25, -2.1), Vector3(1.8, 1.0, 4.2)))
 	_body_aabb = AABB(Vector3(-0.9, 0.25, -2.1), Vector3(1.8, 1.0, 4.2))
-	_visual_root.position.y = -0.16 - _model_wheel_cy
+	_visual_root.position.y = -0.09 - _model_wheel_cy
 	_make_collision_from_body()
 
 
@@ -475,13 +537,24 @@ func _build_smoke() -> void:
 
 
 # ------------------------------------------------------------------- audio --
+var audio_on := false
+
+
+## Sounds start only when the game says so (after loading), not while it builds.
+func start_audio() -> void:
+	audio_on = true
+	if _engine_snd != null:
+		_engine_snd.play()
+	if _squeal_snd != null:
+		_squeal_snd.play()
+
+
 func _setup_audio() -> void:
 	if is_player:
 		var e := AudioStreamPlayer.new()
 		e.stream = Sfx.engine()
 		e.volume_db = -3.0
 		add_child(e)
-		e.play()
 		_engine_snd = e
 		var c := AudioStreamPlayer.new()
 		c.stream = Sfx.crash()
@@ -492,7 +565,6 @@ func _setup_audio() -> void:
 		_squeal_snd.stream = Sfx.squeal()
 		_squeal_snd.volume_db = -60.0
 		add_child(_squeal_snd)
-		_squeal_snd.play()
 	else:
 		var e3 := AudioStreamPlayer3D.new()
 		e3.stream = Sfx.engine()
@@ -500,7 +572,6 @@ func _setup_audio() -> void:
 		e3.max_distance = 170.0
 		e3.volume_db = -4.0
 		add_child(e3)
-		e3.play()
 		_engine_snd = e3
 		var c3 := AudioStreamPlayer3D.new()
 		c3.stream = Sfx.crash()
@@ -511,7 +582,7 @@ func _setup_audio() -> void:
 
 
 func _update_audio(delta: float) -> void:
-	if _engine_snd == null:
+	if _engine_snd == null or not audio_on:
 		return
 	var kmh := speed_kmh()
 	# pretend gearbox: revs climb in each gear, then drop at the next one
@@ -558,7 +629,7 @@ func _set_performance(e: float, t: float, s: float, b: float) -> void:
 	_top_speed = (BASE_TOP_SPEED + 3.0 * e + 1.0 * t) * float(stats["top"])
 	_brake_force = (BASE_BRAKE + 8.0 * b) * pow(_mass_k, 0.9)
 	var grip := (BASE_GRIP + 0.32 * t + 0.08 * s) * float(stats["grip"])
-	var stiff := (BASE_SUSPENSION + 5.0 * s) * pow(_mass_k, 0.9)
+	var stiff := (BASE_SUSPENSION + 5.0 * s) * pow(_mass_k, 0.9) * 1.6
 	for w in _wheels:
 		w.wheel_friction_slip = grip
 		w.suspension_stiffness = stiff
@@ -602,6 +673,11 @@ func repair_cost() -> int:
 
 
 # ------------------------------------------------------------------ driving --
+## height of the car's origin above the road when sitting on its wheels
+func rest_height() -> float:
+	return _wheel_radius + 0.10
+
+
 func forward_speed() -> float:
 	return linear_velocity.dot(global_transform.basis.z)
 

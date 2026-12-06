@@ -94,14 +94,14 @@ static func crash() -> AudioStreamWAV:
 static func squeal() -> AudioStreamWAV:
 	if _squeal != null:
 		return _squeal
-	var n := RATE / 2                     # 0.5 s loop (22050/2 = 11025 samples)
+	var n := RATE / 4                     # 0.25 s loop (5512 samples)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
 	var js: Array[int] = []
 	var amps: Array[float] = []
 	var phs: Array[float] = []
-	for k in 28:
-		js.append(rng.randi_range(850, 1450))      # j * 2 Hz = 1.7 - 2.9 kHz
+	for k in 10:
+		js.append(rng.randi_range(425, 725))       # j * 4 Hz = 1.7 - 2.9 kHz
 		amps.append(rng.randf_range(0.3, 1.0))
 		phs.append(rng.randf_range(0.0, TAU))
 	var s := PackedFloat32Array()
@@ -111,7 +111,7 @@ static func squeal() -> AudioStreamWAV:
 		var v := 0.0
 		for k in js.size():
 			v += amps[k] * sin(TAU * float(js[k]) * t + phs[k])
-		v *= 0.75 + 0.25 * sin(TAU * 6.0 * t)       # 6 Hz warble
+		v *= 0.75 + 0.25 * sin(TAU * 3.0 * t)       # warble
 		s[i] = v
 	_normalize(s, 0.6)
 	_squeal = _to_wav(s, true)

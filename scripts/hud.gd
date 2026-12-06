@@ -397,8 +397,8 @@ func _build_settings() -> void:
 	_settings.anchor_bottom = 0.5
 	_settings.offset_left = -300
 	_settings.offset_right = 300
-	_settings.offset_top = -250
-	_settings.offset_bottom = 250
+	_settings.offset_top = -300
+	_settings.offset_bottom = 300
 	_settings.visible = false
 	_root.add_child(_settings)
 	var vb := VBoxContainer.new()
@@ -425,6 +425,21 @@ func _build_settings() -> void:
 		if id != GameData.track_name:
 			track_selected.emit(id))
 	vb.add_child(opt)
+
+	vb.add_child(_label("Graphics (restarts the race)", 18, Color(0.8, 0.8, 0.9)))
+	var qual := OptionButton.new()
+	qual.custom_minimum_size = Vector2(0, 48)
+	_apply_button_style(qual, 20)
+	qual.add_item("Low - smoothest")
+	qual.add_item("Medium")
+	qual.add_item("High - best looking")
+	qual.select(GameData.quality)
+	qual.item_selected.connect(func(i: int):
+		if i != GameData.quality:
+			GameData.set_quality(i)
+			get_tree().paused = false
+			get_tree().reload_current_scene())
+	vb.add_child(qual)
 
 	var vol_label := _label("", 18, Color(0.8, 0.8, 0.9))
 	vb.add_child(vol_label)

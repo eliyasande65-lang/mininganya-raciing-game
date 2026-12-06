@@ -51,6 +51,8 @@ var bounds := Rect2()
 var _rng := RandomNumberGenerator.new()
 var _block_tree := {}                   # grid cell -> true when too close to a road
 var _block_house := {}
+var quality := 2                        # 0 low, 1 medium, 2 high (set by main.gd before build)
+var _road_cells := {}                   # 20 m cells that contain road (fast 'is this near a road?')
 var _near_zone := {}                    # cells within ~160 m of a road (detailed trees go here)
 var _tree_asset := {}                   # prepared tree.glb pieces
 
@@ -196,19 +198,37 @@ func nearest_t(p: Vector3, hint: float = -1.0) -> float:
 
 
 # ------------------------------------------------------------------ build --
-func build(id: String, ground_material: Material) -> void:
+## Builds everything, a piece per frame so the phone never freezes, and reports progress.
+func build(id: String, ground_material: Material, progress: Callable = Callable()) -> void:
 	_rng.seed = 7777
+	_report(progress, "Planning the roads...", 0.05)
 	_build_route(id)
 	_build_side_roads(id)
 	_compute_bounds()
 	_index_roads()
+	await get_tree().process_frame
+	_report(progress, "Laying the ground...", 0.15)
 	_build_ground(ground_material)
+	await get_tree().process_frame
+	_report(progress, "Paving roads and junctions...", 0.3)
 	_build_roads()
+	await get_tree().process_frame
+	_report(progress, "Lamps and houses...", 0.45)
 	_build_lamps()
 	_build_town()
+	await get_tree().process_frame
+	_report(progress, "Planting the forest...", 0.6)
 	_build_forest()
+	await get_tree().process_frame
+	_report(progress, "Mountains on the horizon...", 0.85)
 	_build_mountains()
 	_build_boundary()
+	await get_tree().process_frame
+
+
+func _report(progress: Callable, text: String, amount: float) -> void:
+	if progress.is_valid():
+		progress.call(text, amount)
 
 
 func _build_side_roads(id: String) -> void:
@@ -295,6 +315,7 @@ func _mark(p: Vector3) -> void:
 
 func _index_roads() -> void:
 	road_samples.clear()
+	_road_cells.clear()
 	for p in pts:
 		_mark(p)
 	for s in side_roads:
@@ -308,12 +329,18 @@ func _index_roads() -> void:
 			_mark(p)
 	for p in pts:
 		road_samples.append(p)
+	for q in road_samples:
+		_road_cells[_cell(q, 20.0)] = true
 
 
 func _near_road(p: Vector3, clearance: float) -> bool:
-	for q in road_samples:
-		if Vector2(q.x - p.x, q.z - p.z).length_squared() < clearance * clearance:
-			return true
+	# grid lookup (about as exact as needed, and thousands of times faster)
+	var c := _cell(p, 20.0)
+	var n := int(ceil(clearance / 20.0))
+	for dx in range(-n, n + 1):
+		for dz in range(-n, n + 1):
+			if _road_cells.has(Vector2i(c.x + dx, c.y + dz)):
+				return true
 	return false
 
 
@@ -536,7 +563,8 @@ func _build_town() -> void:
 	var tries := 0
 	var placed := 0
 	var inner := Rect2(bounds.position + Vector2(60, 60), bounds.size - Vector2(120, 120))
-	while placed < 55 and tries < 1500:
+	var house_target: int = [22, 38, 55][quality]
+	while placed < house_target and tries < 1500:
 		tries += 1
 		var p := Vector3(_rng.randf_range(inner.position.x, inner.end.x), 0, _rng.randf_range(inner.position.y, inner.end.y))
 		if _block_house.has(_cell(p, 20.0)):
@@ -545,13 +573,6 @@ func _build_town() -> void:
 		var d := _rng.randf_range(9.0, 16.0)
 		var h := _rng.randf_range(5.0, 12.0)
 		var yaw := _rng.randf_range(0.0, PI)
-		var ok := true
-		for q in road_samples:
-			if Vector2(q.x - p.x, q.z - p.z).length_squared() < 34.0 * 34.0:
-				ok = false
-				break
-		if not ok:
-			continue
 		var basis := Basis(Vector3.UP, yaw).scaled(Vector3(w, h, d))
 		xf.append(Transform3D(basis, p + Vector3(0, h * 0.5, 0)))
 		cols.append(palette[_rng.randi() % palette.size()])
@@ -682,7 +703,9 @@ func _build_forest() -> void:
 	var glb_budget := 0
 	if not _tree_asset.is_empty():
 		# keep the number of triangles phone-friendly whatever the model's detail
-		glb_budget = clampi(int(240000.0 / maxf(float(_tree_asset["tris"]), 1.0)), 20, 500)
+		glb_budget = clampi(int(float([0, 140000, 240000][quality]) / maxf(float(_tree_asset["tris"]), 1.0)), 0, [0, 260, 500][quality])
+		if quality == 0:
+			glb_budget = 0
 
 	# --- cheap stand-in trees for the distant forest ----------------------------
 	var bark := StandardMaterial3D.new()
@@ -756,7 +779,8 @@ func _build_forest() -> void:
 	var area := Rect2(bounds.position - Vector2(margin, margin), bounds.size + Vector2(margin, margin) * 2.0)
 	var placed := 0
 	tries = 0
-	var target := 2200
+	var target: int = [450, 1100, 2200][quality]
+	var tree_vis: float = [320.0, 520.0, 900.0][quality]
 	while placed < target and tries < target * 4:
 		tries += 1
 		var p := Vector3(_rng.randf_range(area.position.x, area.end.x), 0, _rng.randf_range(area.position.y, area.end.y))
@@ -796,9 +820,9 @@ func _build_forest() -> void:
 		rr.assign(c["round"])
 		var cc: Array[Transform3D] = []
 		cc.assign(c["cone"])
-		_multimesh(trunk_mesh, bark, tt, 900.0)
-		_multimesh(round_mesh, leaf, rr, 900.0)
-		_multimesh(cone_mesh, leaf_dark, cc, 900.0)
+		_multimesh(trunk_mesh, bark, tt, tree_vis)
+		_multimesh(round_mesh, leaf, rr, tree_vis)
+		_multimesh(cone_mesh, leaf_dark, cc, tree_vis)
 
 	# the detailed trees: one MultiMesh per mesh-part of the model, per chunk
 	for key in glb_chunks.keys():
@@ -807,9 +831,10 @@ func _build_forest() -> void:
 			var xs: Array[Transform3D] = []
 			for tx in trees:
 				xs.append((tx as Transform3D) * (pc["xf"] as Transform3D))
-			_multimesh_mesh(pc["mesh"], pc["override"], xs, 320.0)
+			_multimesh_mesh(pc["mesh"], pc["override"], xs, [0.0, 230.0, 320.0][quality])
 
-	_build_animated_trees()
+	if quality >= 1:
+		_build_animated_trees()
 
 
 func _multimesh_mesh(mesh: Mesh, mat_override: Material, xforms: Array[Transform3D], vis_end: float) -> void:
@@ -881,8 +906,9 @@ func _build_mountains() -> void:
 	var hills: Array[Transform3D] = []
 	var cols := PackedColorArray()
 	var c := bounds.get_center()
-	for i in 26:
-		var a := TAU * float(i) / 26.0 + _rng.randf_range(-0.08, 0.08)
+	var hill_count: int = [14, 20, 26][quality]
+	for i in hill_count:
+		var a := TAU * float(i) / float(hill_count) + _rng.randf_range(-0.08, 0.08)
 		var r := _rng.randf_range(2200.0, 2600.0)
 		var w := _rng.randf_range(420.0, 800.0)
 		var h := _rng.randf_range(160.0, 380.0)
