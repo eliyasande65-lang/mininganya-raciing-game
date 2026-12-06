@@ -12,14 +12,7 @@ jobs:
       - name: Checkout development branch
         uses: actions/checkout@v4
       - name: Package Godot project
-        run: |
-          zip -r mininganya-pc-godot-project.zip . \
-            -x ".git/*" \
-            -x ".github/*" \
-            -x ".godot/*" \
-            -x "*.apk" \
-            -x "*.aab" \\
-            -x "mininganya-pc-godot-project.zip"
+        run: zip -r mininganya-pc-godot-project.zip . -x ".git/*" ".github/*" ".godot/*" "*.apk" "*.aab" "mininganya-pc-godot-project.zip"
       - name: Upload project ZIP
         uses: actions/upload-artifact@v4
         with:
