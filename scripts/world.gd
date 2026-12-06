@@ -703,9 +703,9 @@ func _build_forest() -> void:
 	var glb_budget := 0
 	if not _tree_asset.is_empty():
 		# keep the number of triangles phone-friendly whatever the model's detail
-		glb_budget = clampi(int(float([0, 200000, 320000][quality]) / maxf(float(_tree_asset["tris"]), 1.0)), 0, [0, 360, 620][quality])
-		if quality == 0:
-			glb_budget = 0
+		# The uploaded GLB is the primary tree model at every quality level.
+		# Budget by triangles so dense forests remain manageable on phones and PCs.
+		glb_budget = clampi(int(float([800000, 3500000, 10000000][quality]) / maxf(float(_tree_asset["tris"]), 1.0)), 0, [120, 500, 1400][quality])
 
 	# --- cheap stand-in trees for the distant forest ----------------------------
 	var bark := StandardMaterial3D.new()
@@ -783,8 +783,9 @@ func _build_forest() -> void:
 	var area := Rect2(bounds.position - Vector2(margin, margin), bounds.size + Vector2(margin, margin) * 2.0)
 	var placed := 0
 	tries = 0
-	var target: int = [650, 1750, 3200][quality]
-	var tree_vis: float = [360.0, 650.0, 1050.0][quality]
+	# Simple procedural trees are now a sparse far-distance fill only.
+	var target: int = [100, 180, 300][quality]
+	var tree_vis: float = [250.0, 400.0, 600.0][quality]
 	while placed < target and tries < target * 5:
 		tries += 1
 		var p := Vector3(_rng.randf_range(area.position.x, area.end.x), 0, _rng.randf_range(area.position.y, area.end.y))
@@ -833,7 +834,7 @@ func _build_forest() -> void:
 			var xs: Array[Transform3D] = []
 			for tx in trees:
 				xs.append((tx as Transform3D) * (pc["xf"] as Transform3D))
-			_multimesh_mesh(pc["mesh"], pc["override"], xs, [0.0, 280.0, 380.0][quality])
+			_multimesh_mesh(pc["mesh"], pc["override"], xs, [0.0, 520.0, 900.0][quality])
 
 	if quality >= 1:
 		_build_animated_trees()
